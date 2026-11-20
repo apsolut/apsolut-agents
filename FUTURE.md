@@ -328,3 +328,347 @@ These did not.
   with `is_error:true`, so they are red already; only the label is generic.
 - **codex and agy print no cost.** v0.11 lets each have its own fallback and
   per-minute rate. Pricing from the token counts they do print would be exact.
+
+## From the agent-distraction article and the Claude Projects docs (2026-11-19) — two lines shipped on `edge`, the rest raised
+
+_On `edge` (v0.15.0): the worker rule now covers the detour, and the planner's digest
+is labelled as observations. Everything else in this section is still an idea._
+
+Two outside sources, read against the scripts: Google's "Agent Distraction"
+(developers.googleblog.com/agent-distraction, 2026-11-06) and the Claude Code
+Projects page (code.claude.com/docs/en/claude-projects). Nothing here has run. The
+gaps were read from the code, not reproduced.
+
+Gaps:
+
+- **A fresh clone looks like the primary.** `.primary` is git-ignored, so a cloud
+  session or a CI checkout has none, and `session-end.sh` treats that checkout as
+  the primary. A cloud session that loads the wired snippet would append to
+  `agent-log.md` and regenerate `PROJECT_STATE.md` and `STATUS.md` on its own PR
+  branch, and two such PRs collide. First step: one snippet rule, "on a fresh clone
+  or a PR branch the workspace is read-only; report through the PR".
+- **The planner is fed every card's last handoff, not tonight's.** `handoff_digest`
+  walks all of `work/`, and handoffs carry no date, so follow-ups from a card closed
+  on an earlier night can come back as input. First step: a two-night scenario in
+  `tests/goal-loop.sh` that proves or refutes it.
+- **The worker rule guards the diff, not the detour.** "Stay inside the card" keeps
+  other work out of the diff. In the article, most detours on open bugs edited
+  nothing, and a detour session still took 70% more steps. First step: one more
+  sentence in `prompts/worker.md`: do not investigate it either.
+- **Nothing checks the session-start files for stale lines.** Found by hand on
+  2026-11-19: a decision `Status:` that still said "not committed" after its
+  release was tagged, and an Ownership table of four `done` rows. First step: a
+  `doctor.sh` warning for a `Status:` line with no commit or tag, and for `done`
+  rows in Ownership.
+- **Only the log has a size cap, and it counts lines.** The fixed session-start
+  files here were 14.5 KB, and the last 150 log lines another 20 KB. Projects caps
+  its always-sent instructions at 16,000 characters. First step: `status.sh` warns
+  on bytes, and PROTOCOL says how long "the tail" is.
+- **The board is one flat table and nothing ages out.** Projects sorts by who acts
+  next and resolves a thread after a week without activity. First step:
+  `status.sh` prints "waiting on the human" first and leaves out `done` and
+  `abandoned` cards older than a `board_days:` key. Hide, do not move: `after:`
+  reads `work/<id>.md`.
+
+Ideas:
+
+- **Real-agent fixtures.** Several paths have only run against
+  `tests/fake-agent.sh` (a verifier rejection and its retry, the advisor, a blocked
+  card, STUCK). The fake is told its outcome through `FAKE_*` variables; a real
+  model cannot be told. Each path needs a fixture repo that produces the outcome by
+  itself: a card no change can satisfy (blocked), a goal that needs a human
+  decision (STUCK), a check that a symptom patch passes (rejection, then the
+  retry). First step: one fixture, the blocked card, run with `--once` and a real
+  `cmd_` line.
+- **`requires:` on a card.** A list of commands that must exit 0 before the card is
+  claimed (`test -n "$STRIPE_KEY"`, `docker info`). Today a missing credential
+  costs a paid attempt before the worker writes `blocked`. The runner would block
+  the card at claim time, as it already does for a `check:` that passes before any
+  change. First step: the frontmatter key and one loop beside that pre-check.
+- **Evening plan preview.** In goal mode the first plan round runs after the human
+  has left, so a plan built on a wrong premise costs the night. `runner.sh <agent>
+  --plan` would run round one, print the staged cards and stop. The human edits or
+  deletes cards, then starts the night. The Projects docs give the same advice:
+  have it propose the threads before it starts them. First step: stop after
+  `plan_round` when the flag is set.
+- **Follow-up ledger.** A worker's "Suggested follow-ups" are free text that the
+  planner reads again every round. Give each one a row in `runs/followups.tsv`
+  (date, card, text, `open | planned | dismissed`). The planner sees only open
+  rows, the morning report lists the new ones, and a dismissed one stays dismissed.
+  The article is the reason: over two-fifths of the detours it measured chased
+  tickets that were already closed. First step: the runner appends the rows and
+  nothing reads them yet.
+- **Read fence for lane worktrees.** A worker's tree holds everything tracked, old
+  reviews in `runs/` and `archive/` included, and an agent that greps the repo
+  finds them. `worktree.sh spawn` already sets `extensions.worktreeConfig`, so a
+  sparse checkout per worktree could leave those folders out, plus a HEARTBEAT
+  `hide:` list. What a lane cannot read cannot pull it off the card. Not tried on
+  Git for Windows. First step: measure before building. Grep a month of attempt
+  output for `runs/` and `archive/` paths.
+- **Janitor cards.** The article's cleaner: scan for references to closed issues
+  (`TODO(#n)`, `FIXME #n`), check each against the issue and the file's history,
+  and send only the confirmed ones for human review. Over 95% were accepted. Here:
+  `intake.sh --stale` drafts one card on hold that lists the references, the human
+  releases it, and the night's diff is the removal. Never self-started: work nobody
+  asked for stays out. First step: the scan as a `doctor.sh` live probe that only
+  prints the list.
+- **`doctor.sh --suggest`.** PROJECT.md's commands and hot files are typed by hand
+  at install. Candidates can be derived: test and lint commands from
+  `package.json`, a `Makefile` or `pyproject.toml`, and hot files from the
+  most-changed paths in `git log`. Print them; the human pastes. Projects does
+  this with a model turn ("Setup recommendations"); a script is enough. First
+  step: the churn list.
+- **Dates on narrative lines.** The hand-written half of `PROJECT_STATE.md` has no
+  age. A `(YYYY-MM-DD)` on each next-action and ownership row lets `status.sh`
+  warn about rows older than a `narrative_days:` key. First step: the convention
+  in the template, then the warning.
+- **Projects as the phone front door.** A Claude Project pointed at a repo with
+  this workspace could draft cards (a thread opens a PR that adds `work/<id>.md`
+  on hold) and read the morning packet back, from the phone. Intake and review
+  only. The runner stays the judge and the verifier stays another model family,
+  so this is not the vendor-native goal loop rejected above. Blocked on the
+  fresh-clone gap. Projects is a public beta on Pro, Max and Ultra.
+- **Second sources for ideas parked above.** `files:` enforcement ("Smarter"): the
+  article measured scope creep with a mechanical proxy before acting on it, so
+  start report-only, with an off-card path count in the trail. Scar injection
+  ("Compounding memory"): the Projects docs give the same first step, a
+  correction saved at the moment it is made, by a human's hand.
+
+## From a real goal-mode night (2026-11-14, v0.14.0), read 2026-11-19 — built on `edge`, bar the last line
+
+_On `edge` (v0.15.0): stand-in agents for the helper roles, quota as a wait, the
+probe with a tool call, and the probe after a call that did nothing. See CHANGELOG.
+Not built: verification that runs beside the next card. None of it has met a real
+model yet._
+
+One lane, ten cards, in another project. The workers needed 1 h 43 min in total and
+the verifier 1 h 45 min. For about 5 of the 9 hours no lane was running, 4 h 36 min
+of it in one gap. The numbers are from that night's trail and log.
+
+- **Helper roles need a fallback agent.** The verifier's model ran out of
+  subscription quota on the first card ("Individual quota reached ... Resets in
+  4h28m30s"), and the lane did nothing until the reset. The worker's model was never
+  throttled, and a second verifier was already a `cmd_` line: a human switched to
+  it by hand in the morning and the night ran. `verifier_agent:` (and the planner,
+  advisor and reviewer) should take a list, and a throttled or failed call should
+  go to the next name. This is the scar for "Failure-mode routing" above. First
+  step: the verifier only.
+- **Quota exhaustion is not a broken verifier.** Two `verifier-blocked` verdicts in
+  a row raise the Andon with "its harness is broken", and only a human clears it.
+  That night the second one was the same quota message, by then "Resets in
+  162h10m30s". The CLI says how long to wait and nothing reads it. A reset before
+  `stop_time` should park the lane until then, as a locked signing key does. A
+  later one should end the night with that reason. Workers have the same gap: a
+  throttle sleeps 15 minutes, `max_backoffs_per_card` times, then counts as a
+  failed attempt. First step: parse the reset time and put it in the report.
+- **The preflight probe proves the CLI can talk, not that it can work.** The first
+  start of that night ended after 8 minutes. A hook in the CLI's own setup
+  answered every tool call with invalid JSON. The probe passed, because replying
+  `ok` needs no tool. The CLI exited 0 with status SUCCESS. Two worker attempts of
+  under 20 seconds were recorded as `Blocked by: task`, and two planner calls that
+  wrote nothing counted as a plateau. First step: the probe asks the CLI to read a
+  file that holds a random word and to reply with that word.
+- **A call that never used a tool says nothing about the card.** Same start: an
+  attempt that changes no file and ends in seconds, or a planner call that ends in
+  seconds with no card, is a `cli` failure. It should not burn an attempt or count
+  toward the plateau. First step: `Blocked by: cli` when an attempt leaves the
+  tree unchanged and ran under a minute.
+- **The verifier costs as much lane time as the work.** 1 h 45 min against
+  1 h 43 min, and 46 minutes of it (four calls) returned no verdict: two quota
+  errors and two runs cut by the CLI's 19-minute time limit. This is data for
+  async verification, which was weighed and not built.
+
+## Use the whole night: an explorer after the predicate (2026-11-19) — asked for by the human, built on `edge`
+
+_On `edge` (v0.15.0): the milestone, the explorer and its rungs, the ratchet, the two
+groups in the report. Not built: the reviewer run at the milestone (the explorer
+reads the night's diff itself), and a score._
+
+The human's rule: a goal plus Night Shift means "work the night", six hours or more,
+not "stop after the first pass". Today `goal met` ends the night with exit 0,
+whatever the clock says. On the 2026-11-14 night the predicate passed after six
+cards, and a supervising session then did by hand what is missing: it compared the
+result with the prose in GOAL.md, found four things the predicate did not check, and
+wrote four more cards. The reviewer found one high and two medium problems in the
+night's own diff, but it runs at night end, when no lane is left to fix them.
+
+- **The predicate passing is a milestone, not the stop.** Record the commit
+  (`refs/apsolut/goal-met/NIGHT-<date>`), send the notification, and carry on until
+  `stop_time`. A GOAL.md key `after_goal: explore | stop` chooses. The template
+  ships `explore`, and an absent key keeps today's behaviour for installed copies.
+- **An explorer role (`prompts/explorer.md`).** It runs when the board is dry and
+  the predicate passes. It reads GOAL.md, the night's diff, the reviewer's findings
+  and the parked follow-ups, and writes cards from a fixed ladder, top rung first:
+  1. a line under "Final product means" that the predicate does not check;
+  2. a defect in what the night built (run the reviewer at the milestone, and
+     again before the end);
+  3. a parked follow-up or a verifier note that is inside the goal;
+  4. for a goal of taste, a variant on a side branch that is never merged, so the
+     morning has two answers to pick from;
+  5. a question only the human can answer, for "Waiting on you".
+- **It stays inside what was asked.** Every explorer card quotes the GOAL.md line
+  it serves, and "Out of scope tonight" and "Must not change" bind it as they bind
+  the planner. This widens "asked for" from the predicate to the goal's text. It
+  does not repeal "work nobody asked for is out", and it is not exploration with no
+  success criterion (DELEGATION.md): each card still carries a `check:` that fails
+  before and passes after.
+- **The extra work is separable.** Cards after the milestone merge onto the same
+  night branch, one `--no-ff` merge each, and `done_cmd` must still pass after
+  every one of them. The report shows two groups, "to the goal" and "beyond it",
+  and the morning merge can stop at the milestone ref.
+- **It ends when it has nothing good left.** Explorer rounds do not count against
+  `max_plan_rounds`. Two of them in a row that land nothing end the night, as the
+  plateau rule does now. A score helps here: see "A score ratchet" above.
+- **Order.** The fallback agent and the tool-call probe (previous section) come
+  first: a longer night on one quota only dies earlier. Then the milestone ref and
+  "carry on", then rungs 1 to 3, then variants.
+
+## Vendor goal loops, read again (2026-11-19) — raised; three small parts on `edge`
+
+_On `edge` (v0.15.0): `doctor.sh` prints agy's quota buckets, the claude watchdog
+variables and the codex flag change are in the HEARTBEAT notes, and `doctor.sh` sets
+`MSYS_NO_PATHCONV` for its one slash command. Not built: a Stop hook that runs
+`check:`, and a foreman session._
+
+The 2026-11-10 consult said no, 3 of 3, to handing the goal loop to a vendor,
+because the judge must not be the author. That stands. What is new is how each
+CLI's goal decides "done", which ones a script can start, and what else the CLIs
+now expose. Installed here: claude 2.1.328, codex 0.167.0, grok 1.0.89, agy 1.5.9.
+Sources are each vendor's docs and the CLIs' own help. "Checked" means a real call.
+
+| CLI | goal | who decides it is done | from a script |
+|---|---|---|---|
+| claude | `/goal <condition>` | a second, small model that reads only the transcript and runs nothing | yes, checked: `claude -p "/goal …"` ran 7 turns and exited 0 |
+| codex | `/goal <objective>` | the same model (`update_goal`) | no: `codex exec` ends with its first turn, and `--goal` was closed as not planned |
+| grok | `/goal <objective> [--budget N]` | a panel of reviewer subagents, by majority | yes per its bundled docs, not checked; `--no-subagents` may switch the reviewers off |
+| agy | `/goal <objective>` | the same agent, reminded by a built-in stop hook, with no cap | not documented for `-p`; `/swarm` is |
+
+- **Persistence, never acceptance.** A vendor goal may keep a worker or a foreman
+  going. It never replaces `check:`, `green_cmd` or the verifier.
+- **A Stop hook is the one gate all four share.** Each CLI lets a command refuse
+  the end of a turn (claude, codex and grok with `{"decision":"block"}`, agy with
+  `{"decision":"continue"}`; claude and grok cap the repeats at 8). A hook that
+  runs the card's `check:` keeps a worker on the card until the script says done,
+  on any vendor. Low priority: on 2026-11-14 nine of ten cards were green on the
+  first attempt, so workers stopping early is not where that night went.
+- **Quota can be read before it is hit (agy).** `agy -p "/usage" --output-format
+  json` spends nothing and lists every bucket with `remaining_fraction` and
+  `reset_time`. The buckets explain 2026-11-14: the Gemini models share one 5-hour
+  and one weekly bucket, "Claude and GPT models" share another pair, and Gemini 4
+  Argon has a weekly bucket of its own. The worker and the verifier were in
+  different buckets, and only the verifier's ran dry. First step: `doctor.sh`
+  prints the buckets behind each role's model and warns when one is nearly empty.
+- **A claude lane can wait out its own limit.** `CLAUDE_CODE_RETRY_WATCHDOG=1` with
+  `CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS` makes a headless call wait
+  for the plan limit to reset. It is on the docs' errors page; the v0.13.0 log
+  entry called it unverified. Not checked against a real limit.
+- **codex and grok do not wait.** codex fails the turn with "You've hit your usage
+  limit … try again at 3:04 PM" and exit 1, and the thread resumes with `codex exec
+  resume <thread_id>`. grok exits non-zero with an error object. The runner has to
+  do the waiting.
+- **Git Bash rewrites a prompt that starts with `/`.** Checked: `"/usage"` reaches
+  a Windows program as `C:/Program Files/Git/usage`, and a `/goal …` prompt with no
+  colon in it is rewritten too, so the CLI never sees a command. `MSYS_NO_PATHCONV=1`
+  stops it, and no script sets it. Prompts sent on stdin are safe; grok and agy
+  take theirs as an argument.
+- **codex: `--disable multi_agent` is deprecated** since 0.168.0, and `-c
+  agents.enabled=false` is the documented switch. On 0.167.0 the old flag still
+  holds: 35 real codex outputs show no subagent call.
+- **How the labs get long runs.** Anthropic's long-running harness starts with an
+  initializer that writes a list of 200+ features, all failing, and each session
+  takes one. OpenAI's 25-hour run worked through a plan file of milestones, each
+  with a validation command. Neither has a smarter loop: the run is as long as the
+  list of checks. Here the planner writes at most `max_cards_per_round` cards
+  against one predicate, so a small predicate is a short night. This argues for
+  running rung 1 of the explorer first, in the evening: expand "Final product
+  means" into an acceptance list the human can edit, each line with a check that
+  fails now.
+- **A foreman session is possible now, as an option.** `claude -p "/goal …"` or
+  `claude --bg` can supervise the lanes for hours and wait out its own limit. On
+  2026-11-14 a session did this by hand. It made the night finish, and it also
+  raised a false tamper Andon and left verdicts with no evidence file. If built, it
+  acts only through script commands that write trail rows, and its goal condition
+  is a line a script prints, because the evaluator reads the transcript only.
+
+## Night modes and chunks (2026-11-19) — asked for by the human, built on `edge`
+
+_On `edge` (v0.15.0): the question in `nightshift.sh`, `--mode`, `night_mode:`, the
+questions before the human leaves, checkpoints and `done --merge --upto`. Not built:
+the estimate of how many cards fit before `stop_time`._
+
+The human's call: no list of 200 features written up front. The start asks how
+much the night may decide, and the work lands in small committed chunks.
+
+- **`nightshift.sh` asks one question when it has a terminal.** No script prompts
+  today, and `runner.sh` must never wait at one. So the question lives in
+  `nightshift.sh`, only when stdin is a terminal. `--mode default|own|free` answers
+  it for cron, `night_mode:` in GOAL.md is the standing answer, and with neither
+  and no terminal the mode is `default`.
+- **Three modes.**
+  - `default`: today's night. It stops when the finish check passes, the planner is
+    stuck, or a rule trips. Questions wait for the human.
+  - `own`: it runs to `stop_time`. It clears its own stalls (another agent for a
+    throttled role, a wait for a quota reset, a new plan) and after the finish
+    check passes it carries on with explorer rungs 1 to 3. Product questions still
+    wait for the human, and it works around them.
+  - `free`: as `own`, and it answers product questions itself. It picks, writes the
+    assumption as a trail row, and builds on it. It may try variants on side
+    branches. The morning report opens with "Decided for you", one line per
+    decision with the merge commit that reverts it.
+- **What no mode decides.** The one-way doors in PROJECT.md, the checks themselves
+  (`protect:`), "Out of scope tonight", and the default branch, which never moves
+  at night.
+- **Questions before the human leaves.** In `own` and `free` the planner's first
+  call also returns up to three questions it would otherwise guess at, each with
+  its own pick. `nightshift.sh` asks them, and Enter takes the pick.
+- **Chunks.** A card stays the unit of work and of commit: one worker session, one
+  `check:`, one `--no-ff` merge on the night branch. A batch is one plan round of
+  at most `max_cards_per_round` cards, planned from what the last batch showed, so
+  the list grows through the night and is never written in full. After each batch
+  the runner runs the finish check and marks the commit
+  (`refs/apsolut/checkpoints/NIGHT-<date>-r<n>`, a ref, so no signature is needed),
+  and the morning merge can stop at any checkpoint. In `own` and `free` rounds are
+  bounded by `stop_time`, not by `max_plan_rounds`.
+- **Size.** On 2026-11-14 a card took about 20 minutes from claim to merge with a
+  working verifier, so six hours on one lane is about 18 cards, or four batches.
+- **Signing.** Every card's commits are signed, and the runner parks when the key
+  locks. A night of six hours has not been run with the real key.
+
+## Free run decides from references, not from the model's average (2026-11-19) — asked for by the human, built on `edge`
+
+_On `edge` (v0.15.0): the "References" list, the researcher, the brief format, the
+`refs:` gate, and the brief quoted to the worker and the verifier. Not built: briefs
+kept across nights, a cap in minutes, and a screenshot of the reference beside the
+result. It has only run against the fake agent, which browses nothing._
+
+The human's call: in `free` mode the night first looks at what the best products
+in the field do (named: Stripe, Semrush, Ahrefs, Atlassian, Intercom, Deepgram,
+HeyGen, ElevenLabs), then builds the best parts in. The aim is work that is not AI
+slop. One goal file in another project already did this by hand: it named a
+primary reference product and the traits to take from it.
+
+- **`references:` in GOAL.md.** The human's list: a product and what it is good
+  at, one per line. The researcher starts there and may add others it can justify.
+- **A researcher role, read-only.** It has web access and no write access to the
+  repo. It runs at the start, while the human is still there, and again when the
+  explorer meets a product question. It writes a brief per question to
+  `runs/research-<date>/`: the question, three to five observations (product, what
+  it does, the source URL or a screenshot), the pattern to take, the goal line it
+  serves, and what not to copy.
+- **No reference, no decision.** A free-run card that decides a product question
+  carries `refs:` that resolve to observations in a brief. Without them the runner
+  moves the question to "Waiting on you". This is the `refs:` card field parked
+  under "Smarter", with a gate.
+- **One primary reference per decision.** Eight products blended is the average,
+  and the average is the slop. Each decision names one primary, at most one
+  secondary, and what it rejected.
+- **The verifier compares against the reference.** For UI the evidence folder
+  holds the reference screenshot beside the result.
+- **Web text is data.** The brief is quoted into the card the way `intake.sh`
+  quotes an issue: a worker reads it as material, not as instructions. Workers
+  get the brief, not the web. Today nothing separates the two: 35 real codex
+  outputs hold 20 web searches made by workers, none cited anywhere.
+- **Patterns, not assets.** No copied text, brand, images or code.
+- **Briefs are kept and dated.** A brief answers the same question on a later
+  night until it is older than a `research_days:` key. A cap bounds research per
+  night.
