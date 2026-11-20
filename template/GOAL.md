@@ -31,7 +31,25 @@ verify_level: test
 max_plan_rounds: 4
 max_cards_per_round: 5
 # agent that plans (needs cmd_<agent> in HEARTBEAT.md). Empty = the lane's own agent.
+# A list works: the others stand in when the first is out of quota or broken.
 planner_agent:
+# night_mode (v0.15): how much the night may decide. `nightshift.sh` asks when a
+# person starts it; `--mode` answers for cron; this key is the standing answer.
+#   default  the night ends when done_cmd passes. Questions wait for you.
+#   own      the night runs to stop_time. It clears its own stalls (another agent for
+#            a role out of quota, a wait for a reset), and when done_cmd passes it
+#            marks that commit and keeps working on what the text below asks for and
+#            done_cmd does not prove. Product questions still wait for you.
+#   free     as own, and it answers product questions itself. Each answer is one card
+#            and one merge, and the morning report opens with "Decided for you".
+# No mode touches what is under "Out of scope tonight", "Must not change" or
+# "Decisions the human owns", edits the files under protect:, or moves the default branch.
+night_mode:
+# who writes the cards past done_cmd (modes own and free). Empty = planner_agent.
+explorer_agent:
+# safety caps for a long night: explorer rounds, and research rounds (mode free)
+max_explore_rounds: 12
+max_research_rounds: 2
 
 ## Final product means
 
@@ -50,5 +68,13 @@ planner_agent:
 
 ## Decisions the human owns
 
-<!-- The planner writes STUCK.md instead of guessing any of these. -->
+<!-- The planner writes STUCK.md instead of guessing any of these. In mode free they
+     are still yours: the night asks, it does not decide. -->
 - Anything listed under PROJECT.md → Human gates
+
+## References
+
+<!-- Mode free, with research_agent set: the products worth learning from, and what each is
+     good at. A card that decides a product question must cite what was found there. -->
+- <Stripe: API design, docs, billing flows>
+- <Intercom: onboarding, in-app messages>

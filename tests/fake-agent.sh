@@ -20,8 +20,11 @@
 #   logout: yes          the worker's CLI loses its login (once), probe included
 #   verifier-logout: yes the verifier's CLI loses its login (once)
 #   verifier-crash: yes  the verifier's CLI exits 1 with no verdict, login intact
+#   verifier-quota: yes  the verifier's CLI runs out of quota on its call (once; needs $FAKE_QUOTA)
+#   notools: yes         the worker's tool calls all fail from this call on (needs $FAKE_NOTOOLS)
 # A "login" is the absence of the file named by $FAKE_LOGOUT: while it exists every
 # call, the probe included, fails like a signed-out CLI.
+# The probe is the runner's: "Read the file probe.txt …" → the word in that file.
 # and the goal steers the planner: "stuck-please" → STUCK.md.
 set -eu
 if [ $# -ge 1 ]; then P=$1; else P=$(cat); fi
@@ -54,11 +57,136 @@ stuck() {
   esac
   return 0
 }
+# Quota: $FAKE_QUOTA names a file. While it exists every call fails the way agy does
+# when a model's quota is used up, the probe included. An epoch inside the file is
+# when the quota comes back; an empty file means "in 4h28m30s". A card note
+# "verifier-quota: yes" makes the verifier's own call run it dry (once), and
+# "verifier-quota-secs: <n>" brings it back n seconds later.
+if [ -n "${FAKE_QUOTA:-}" ]; then
+  case "$P" in
+    *"the independent verifier"*)
+      if has "verifier-quota: yes" && [ ! -f "$FAKE_QUOTA.done" ]; then
+        : > "$FAKE_QUOTA.done"
+        qs=$(printf '%s\n' "$P" | sed -n 's/^verifier-quota-secs: //p' | head -1)
+        if [ -n "$qs" ]; then echo $(( $(date +%s) + qs )) > "$FAKE_QUOTA"; else : > "$FAKE_QUOTA"; fi
+      fi ;;
+    # "worker-quota: yes": the worker's own call runs it dry (once)
+    *"working alone and headless"*)
+      if printf '%s\n' "$P" | grep -q '^worker-quota: yes' && [ ! -f "$FAKE_QUOTA.done" ]; then : > "$FAKE_QUOTA.done"; : > "$FAKE_QUOTA"; fi ;;
+  esac
+  if [ -f "$FAKE_QUOTA" ]; then
+    back=$(cat "$FAKE_QUOTA"); now=$(date +%s)
+    if [ -n "$back" ] && [ "$now" -ge "$back" ]; then rm -f "$FAKE_QUOTA"
+    else
+      if [ -n "$back" ]; then left="0h0m$(( back - now ))s"; else left="4h28m30s"; fi
+      printf '{"status":"ERROR","response":"","error":"Individual quota reached. Please upgrade your subscription to increase your limits. Resets in %s.","finished_reason":"error"}\n' "$left"
+      exit 3
+    fi
+  fi
+fi
+# Broken tools: $FAKE_NOTOOLS names a file. While it exists the CLI answers and exits
+# 0, and every tool call "fails", the way a broken hook makes it: nothing is read and
+# nothing is written. A card note "notools: yes" breaks them on the worker's call (once).
+if [ -n "${FAKE_NOTOOLS:-}" ]; then
+  case "$P" in
+    *"working alone and headless"*)
+      if printf '%s\n' "$P" | grep -q '^notools: yes' && [ ! -f "$FAKE_NOTOOLS.done" ]; then : > "$FAKE_NOTOOLS.done"; : > "$FAKE_NOTOOLS"; fi ;;
+    # a goal that says "planner-notools" breaks them on the planner's call (once)
+    *"the night planner"*)
+      if has planner-notools && [ ! -f "$FAKE_NOTOOLS.done" ]; then : > "$FAKE_NOTOOLS.done"; : > "$FAKE_NOTOOLS"; fi ;;
+  esac
+  if [ -f "$FAKE_NOTOOLS" ]; then
+    echo '{"status":"SUCCESS","response":"I could not read the file: every tool call failed with a hook error."}'
+    exit 0
+  fi
+fi
 case "$P" in
-  "Reply with the single word: ok") stuck . chmod; echo ok; exit 0 ;;
+  "Read the file probe.txt in your current directory"*) stuck . chmod; cat probe.txt 2>/dev/null || echo "(no probe.txt here)"; exit 0 ;;
 esac
 
 case "$P" in
+*"the night explorer"*)
+  # Past the finish check. The goal's text asks for d.txt and e.txt: one card a round,
+  # then nothing. Words in the goal steer it: explorer-decides (the d.txt card takes a
+  # product decision), explorer-variant (plus a variant card), explorer-question (a
+  # question for the human), explorer-offgoal (a card that quotes no line of the
+  # goal), explorer-breaks (one card that would break the finish check, then nothing).
+  stage=$(printf '%s\n' "$P" | sed -n 's/.*as its own file in \(.*\)\/ named exactly.*/\1/p' | head -1)
+  next=$(printf '%s\n' "$P" | sed -n 's/.*with ids continuing from \([^ ]*[^ .]\)\..*/\1/p' | head -1)
+  mkdir -p "$stage"
+  stuck . chmod
+  n=${next%-*}
+  line="d.txt and e.txt exist for the reader"
+  xcard() { # $1 id, $2 file to make, $3 rung, $4 serves, $5 decides, $6 refs
+    cat > "$stage/$1.md" <<EOF
+---
+id: $1
+status: waiting
+owner: any
+title: add $2
+after: []
+risk: []
+spike: false
+verify: test
+check: test -f $2
+rung: $3
+serves: "$4"
+decides: $5
+refs: ${6:-[]}
+files:
+  - $2
+---
+
+# $1 — add $2
+
+## Goal
+The goal's text asks for $2 and the finish check does not prove it.
+
+## Done when
+- [ ] A failing test exists that proves the goal (write it first)
+- [ ] \`sh run-tests.sh\` passes
+
+## Notes
+make: $2
+EOF
+  }
+  if has explorer-breaks; then
+    has "add bad.txt" || xcard "$next" bad.txt gap "$line" ""
+  elif [ ! -f d.txt ]; then
+    if has explorer-question && ! has "Should the reader get a summary"; then
+      echo "- Should the reader get a summary too? I would pick: no." > "$stage/QUESTIONS.md"
+    fi
+    if has explorer-offgoal; then xcard "$n-2" z.txt gap "a line the goal never had" ""; fi
+    dec=""; refs="[]"
+    if has explorer-decides; then
+      dec="call the file d.txt, the short name"
+      # a brief on the list is cited: the decision rests on it
+      if has "d-name.md"; then refs="[d-name.md:1]"; fi
+    fi
+    xcard "$next" d.txt gap "$line" "$dec" "$refs"
+    if has explorer-variant; then xcard "$n-3" v.txt variant "$line" ""; fi
+  elif [ ! -f e.txt ]; then
+    xcard "$next" e.txt gap "$line" ""
+  fi
+  echo '{"total_cost_usd": 0.02}'
+  ;;
+*"the night researcher"*)
+  # one brief, with source links. A goal that says "research-nosource" gets a brief
+  # that cites nothing, which the runner throws away.
+  stage=$(printf '%s\n' "$P" | sed -n 's/^One file per question in \(.*\)\/, named.*/\1/p' | head -1)
+  mkdir -p "$stage"
+  if has research-nosource; then
+    printf '# What should the file be called?\nserves: "d.txt and e.txt exist for the reader"\n\n## Observations\n1. Everyone — short names are nicer\n\n## Pattern to take\nPrimary: nobody in particular\n' > "$stage/d-name.md"
+  else
+    printf '# What should the file be called?\nserves: "d.txt and e.txt exist for the reader"\n\n## Observations\n1. Stripe — names its API objects with one short noun — https://docs.stripe.com/api\n2. Intercom — uses the same noun in the app and the API — https://developers.intercom.com/docs\n\n## Pattern to take\nPrimary: Stripe (observation 1) — one short noun\nSecondary: none\n\n## Not taken\n- long descriptive names\n- No text, brand, images or code are copied.\n' > "$stage/d-name.md"
+  fi
+  echo '{"total_cost_usd": 0.02}'
+  ;;
+*"the last moment anyone can answer"*)
+  out=$(printf '%s\n' "$P" | sed -n 's/^Write exactly this to \(.*\), and nowhere else\. One line.*/\1/p' | head -1)
+  printf -- '- Which name should the file have? | PICK: the short one\n- Vivid or muted colours? | PICK: vivid\n' > "$out"
+  echo '{"total_cost_usd": 0.01}'
+  ;;
 *"the independent verifier"*)
   if has "verifier-crash: yes"; then echo "fake verifier: crashed"; exit 1; fi
   # "verifier-locks-key: <file>": the signing key locks while the verifier works (once)

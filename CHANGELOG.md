@@ -3,6 +3,107 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## v0.15.0 — on `edge`, not released
+
+The night that keeps going. On the first real goal night (2026-11-14) the workers
+needed 1 h 43 min for ten cards, and for about five of the nine hours no lane was
+running: the verifier's model ran out of quota on the first card, and before that a
+broken hook had ended the first start in eight minutes. Nothing here has run with
+real models yet. `tests/long-night.sh` covers it against the fake agent (19
+scenarios), and `tests/goal-loop.sh` still passes unchanged.
+
+Everything below is on the `edge` branch. `install.sh` and `upgrade.sh` still pull
+`main`, so installed copies do not get it until it is merged and tagged. To try it
+in one project, run `sh install.sh <project> --refresh` from an `edge` checkout.
+
+### Added
+- **Night modes.** `nightshift.sh` asks how the night should run when a person starts
+  it with a goal set; `--mode default|own|free` answers for cron, and `night_mode:` in
+  `GOAL.md` is the standing answer. `default` is the night as it was. `own` runs to
+  `stop_time`: when `done_cmd` passes it keeps that commit as a milestone
+  (`refs/apsolut/goal-met/NIGHT-<date>`) and goes on. `free` does the same and answers
+  product questions itself. No mode touches "Out of scope tonight", "Must not change",
+  "Decisions the human owns", a `protect:` path or the default branch.
+- **Questions before you go.** In `own` and `free`, `nightshift.sh` makes one short
+  call (`prompts/questions.md`): up to three things the planner would otherwise guess
+  at, each with its own pick. Enter takes the pick. Answers go to
+  `runs/answers-<date>.md` and into every planner and explorer prompt.
+  `--no-questions` skips it. With no terminal nothing is asked.
+- **The explorer** (`prompts/explorer.md`, `explorer_agent:`, `max_explore_rounds:`).
+  Past the milestone it writes the cards, one round of at most `max_cards_per_round`
+  at a time: a line of the goal's text the predicate does not prove, something the
+  night's own diff broke, a parked follow-up inside the goal, or (mode `free`) a
+  variant for a matter of taste. Every card quotes the `GOAL.md` line it serves in
+  `serves:`, and the runner refuses a card that quotes nothing in the file. Two
+  rounds in a row that land nothing end the night.
+- **The predicate is a ratchet past the goal.** A card that lands after the milestone
+  must leave `done_cmd` green on the night branch, or its merge is undone.
+- **Checkpoints.** Each time the board runs dry the runner writes
+  `refs/apsolut/checkpoints/NIGHT-<date>-<n>` and the report lists them.
+  `worktree.sh done NIGHT-<date> --merge --upto <n>` lands the night up to one, and
+  `--upto goal` up to the milestone. The branch and its worktree stay for the rest.
+- **Decided for you.** In mode `free` a card may carry `decides:`. The report opens
+  with those, each with the merge commit that undoes it alone. A variant
+  (`rung: variant`) is built and judged on its own branch and never merged.
+- **Research before a decision** (`research_agent:` in `HEARTBEAT.md`,
+  `prompts/researcher.md`, a "References" list in `GOAL.md`, `max_research_rounds:`).
+  In mode `free` a researcher looks at how the named products handle an open
+  question and files a brief with links in `runs/research-<date>/`. A card that
+  decides must cite a brief in `refs:`; one that cites none is refused and its
+  decision becomes a question in the report. A brief with no source link is thrown
+  away. The researcher runs in an empty folder, and the worker and the verifier get
+  the brief quoted as material, with a note that it is not instructions.
+- **A helper role is a list.** `verifier_agent: a b` (and `risk_verifier_agent`,
+  `advisor_agent`, `review_agent`, `planner_agent`, `explorer_agent`,
+  `research_agent`). A CLI that is out of quota or throttled is set aside for as long
+  as it says, and the next name does the same job on the same card. A failed call's
+  output is kept as `runs/<id>-verify<n>-<agent>.out`.
+- **`quota_wait_minutes`.** With nobody left on a role's list the lane sleeps until
+  the first agent is due back, when that is inside the wait and before `stop_time`,
+  and then judges the same green attempt. Empty = 30 minutes in mode `default`, six
+  hours in `own` and `free`. Otherwise the night ends with exit 7, "waiting on quota":
+  the card goes back to `waiting` with its attempt returned.
+- `doctor.sh <agent>` prints the quota buckets of an `agy` lane (`/usage`: no model
+  call) and warns about one at 10% or less. It checks every name on a role's list,
+  the night mode, and warns about mode `free` with no `research_agent`.
+- `tests/long-night.sh` (`ONLY="L2 L4"` runs the named scenarios) and `tests/lib.sh`,
+  the fixture helpers both suites share.
+
+### Changed
+- **The preflight probe needs a tool call.** It used to ask for the word `ok`. It now
+  asks the CLI to read a file and reply with the word in it. A CLI whose tools all
+  fail (on 2026-11-14 a hook answered every tool call with invalid JSON) is refused
+  before any card. `doctor.sh` sends the same probe, and fails where it used to warn.
+- **A helper agent that fails the preflight is set aside, not fatal,** while its role
+  has another name. The lane is refused when its own CLI fails, or a role has nobody.
+- **A worker that changes nothing and writes no handoff is probed** before the card
+  pays for it. A CLI that fails the probe parks the lane (exit 7 after
+  `human_wait_minutes`) and the attempt is returned; one that passes makes the
+  attempt red with `Blocked by: cli`, not `task`.
+- **A planner call that leaves nothing is probed** before the empty round counts
+  toward the plateau. A CLI that fails is set aside and the round is not counted.
+- **Quota is a wait, not a failure.** The runner reads the wait a CLI names
+  (`Resets in 4h28m30s`, `try again at 3:04 PM`, `resets 3:45pm`). A worker whose CLI
+  names more than fifteen minutes goes back on the board without a backoff or an
+  attempt, and the lane waits or ends as above. A throttled verifier no longer counts
+  toward the Andon: that fires only when a verifier ran and gave no verdict twice in
+  a row. A throttled planner is set aside instead of sleeping fifteen minutes.
+- "quota reached", "usage limit", "session limit", "weekly limit" and "resource
+  exhausted" in the last lines of a failed call now read as a provider throttle.
+- The worker prompt says not to investigate what is outside the card, not only to
+  keep it out of the diff. The planner prompt labels the workers' follow-ups as
+  observations, not requests.
+- CI runs on pushes to `edge` as well as `main`, and runs `tests/long-night.sh`.
+
+### Not in this version
+- A reviewer run at the milestone: the explorer reads the night's diff itself.
+- Reuse of research briefs across nights, and an estimate of how many cards fit
+  before `stop_time`.
+- From `FUTURE.md`, still parked: `files:` enforcement, the follow-up ledger,
+  a read fence for lane worktrees, janitor cards, `doctor.sh --suggest`, dates on
+  narrative lines, the fresh-clone rule for cloud sessions, a board sorted by who
+  acts next, and byte caps on the session-start files.
+
 ## v0.14.0 — 2026-11-13
 
 Spend caps are off by default. This is run on subscription plans, where nothing is

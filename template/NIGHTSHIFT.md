@@ -19,6 +19,8 @@ sh .apsolut-agents/scripts/runner.sh claude        # terminal 1 (whole night)
 sh .apsolut-agents/scripts/runner.sh grok          # terminal 2 (v2 — after solo nights are boring)
 sh .apsolut-agents/scripts/runner.sh claude --once # ONE card through the pipeline, then stop (v0 gate)
 sh .apsolut-agents/scripts/runner.sh claude --drain # until the board is empty / goal met, no idle wait
+sh .apsolut-agents/scripts/nightshift.sh claude     # the same night, watched; asks how it should run (v0.15)
+sh .apsolut-agents/scripts/runner.sh claude --mode own   # work past the finish check, until stop_time
 ```
 
 Config lives in `HEARTBEAT.md` (instance file — yours): timeouts, the optional night and
@@ -109,6 +111,12 @@ the Cursor plugins: every rule a script can check moved out of the prompts.
 | lanes started together share one night (v0.13.2) | the night branch is opened under a lock that every lane takes first. Before, the second of two lanes started in the same moment died on "a branch named ... already exists" |
 | a crash does not reset the night | `runs/.night-current` keeps the night (branch, spend, rounds) across a restart within 18 h |
 | cost is honest | no cost in the output → `max(cost_fallback_usd, minutes × cost_per_minute_usd)`; the spend ledger is locked across lanes |
+| a CLI that only talks is not a CLI (v0.15) | the preflight probe needs one tool call: read a file, say the word in it. A CLI whose tools all fail (a broken hook, a permission mode) is refused before any card. The same probe runs when a worker changes nothing and writes no handoff, and when a planner leaves nothing: a CLI that fails it parks the lane, and neither an attempt nor a plateau round is counted |
+| one model running dry does not end the night (v0.15) | a helper role is a list (`verifier_agent: a b`). A CLI that is out of quota or throttled is set aside for as long as it says, and the next name judges the same card. The old Andon for "two verifier-blocked in a row" now fires only for a verifier that ran and gave no verdict |
+| quota is a wait, not a failure (v0.15) | the runner reads the wait a CLI names (`Resets in 4h28m30s`, `try again at 3:04 PM`). With nobody left on a role's list, the lane sleeps until the first is due back when that is inside `quota_wait_minutes` and before `stop_time`; otherwise it ends with exit 7. A worker out of quota no longer burns three backoffs and an attempt. Nothing is blocked and no attempt is charged for a quota |
+| past the goal the predicate is a ratchet (v0.15) | in modes `own` and `free`, every card that lands after the milestone must leave `done_cmd` green on the night branch, or its merge is undone |
+| work past the goal stays inside the goal (v0.15) | an explorer card quotes the `GOAL.md` line it serves (`serves:`), and the runner refuses one that quotes nothing in the file. In mode `own` a card that takes a product decision is refused too |
+| no reference, no decision (v0.15) | in mode `free` with `research_agent` set, a card that decides must cite a research brief filed tonight (`refs:`). A brief with no source link is thrown away. A decision nothing backs becomes a question in the report |
 
 ## Roles and the per-card pipeline (v0.9)
 
@@ -180,10 +188,10 @@ them (filename = id, Goal + Done when, test-first) → work/ → loop
 
   | exit | reason |
   |---|---|
-  | 0 | goal met (the predicate passed on the night branch) |
+  | 0 | goal met (the predicate passed on the night branch). In modes `own` and `free`: goal met, and then two explorer rounds landed nothing more, or `stop_time` came |
   | 6 | planner wrote `STUCK.md` (needs a human decision), plateau (two plan rounds in a row landed nothing), or `max_plan_rounds` used up |
   | 5 | Andon raised, or the tamper canary fired |
-  | 7 | waiting on a human: commits cannot be signed, or a CLI lost its login, and nobody fixed it within `human_wait_minutes` (or before `stop_time`). No card was blocked or charged an attempt for it |
+  | 7 | waiting on a human: commits cannot be signed, or a CLI lost its login or its tools, and nobody fixed it within `human_wait_minutes` (or before `stop_time`). Or waiting on quota (v0.15): nobody on a role's list has quota left, and the reset is further away than `quota_wait_minutes`. No card was blocked or charged an attempt for either |
   | 130, 143 | stopped by Ctrl-C or `kill`. No report: `agent-log.md` has a `DIED` line. Start the runner again to go on with the same night |
   | other | the runner died (a command failed that should not have). Same `DIED` line, same restart |
   | 2 / 3 / 4 | breaker / budget / harness, as before |
@@ -200,6 +208,68 @@ them (filename = id, Goal + Done when, test-first) → work/ → loop
   for 4 hours" gives the loop nothing to check. `doctor.sh` proves `done_cmd` *runs*
   in a pristine worktree (red is expected, "command not found" is not).
 
+## The whole night: modes, the milestone, the explorer (v0.15)
+
+A goal plus Night Shift used to mean "stop at the first pass". On a real night the
+predicate passed after an hour and a half and the lane went home. `done_cmd` is still
+the definition of done, and it is never a duration. What changed is what happens
+after it passes.
+
+`nightshift.sh` asks when a person starts it. `--mode` answers for cron, and
+`night_mode:` in `GOAL.md` is the standing answer. With none of them the mode is
+`default`, and the night is the one described above.
+
+| mode | runs until | a stall (quota, a dead CLI) | a product question |
+|---|---|---|---|
+| `default` | `done_cmd` passes | waits up to `quota_wait_minutes` (30), then stops | waits for you |
+| `own` | `stop_time` | waits up to six hours, takes the next agent on the list | waits for you; the night works around it |
+| `free` | `stop_time` | as `own` | answers it, and records the answer |
+
+No mode decides what `GOAL.md` lists under "Out of scope tonight", "Must not change"
+or "Decisions the human owns", edits a path under `protect:`, or moves the default branch.
+
+- **Questions before you go.** In `own` and `free`, `nightshift.sh` makes one short
+  call: the planner reads the goal and names up to three things it would otherwise
+  guess at, each with its own pick. Enter takes the pick. The answers are in
+  `runs/answers-<date>.md` and in every planner and explorer prompt of the night.
+  `--no-questions` skips the call.
+- **The milestone.** When `done_cmd` first passes, the runner keeps that commit as
+  `refs/apsolut/goal-met/NIGHT-<date>`, notifies you, and goes on.
+- **The explorer** (`prompts/explorer.md`, the planner's agent unless
+  `explorer_agent:` names another) writes the cards from here. It reads the goal, the
+  night's diff and what the workers parked, and takes the first rung that has real
+  work on it: a line of the goal's text the predicate does not prove (`gap`), something
+  the night's own diff broke (`defect`), a parked follow-up that is inside the goal
+  (`follow-up`), or, in `free` only, an alternative for a matter of taste (`variant`).
+  Every card quotes the goal line it serves. A variant is built and judged on its own
+  branch and never merged: you pick.
+- **It ends when nothing good is left.** Two explorer rounds in a row that land
+  nothing end the night (exit 0), as two empty plan rounds do before the goal.
+  `max_explore_rounds` (12) is a safety cap.
+- **Chunks.** A card is still the unit of work and of commit: one worker session, one
+  `check:`, one merge commit. A round is a batch of at most `max_cards_per_round`,
+  planned from what the last batch showed. The list of work is never written in full.
+- **Checkpoints.** Each time the board runs dry the runner writes a ref,
+  `refs/apsolut/checkpoints/NIGHT-<date>-<n>` (a ref needs no signature), and the
+  report lists them with the state of the finish check. In the morning:
+  `worktree.sh done NIGHT-<date> --merge --upto <n>` lands the night up to one,
+  `--upto goal` up to the milestone, and the branch and its worktree stay for the rest.
+- **Decided for you.** In `free`, a card may carry `decides:`, one plain sentence. The
+  report opens with those, each with the merge that undoes it alone
+  (`git revert -m 1 <merge>`).
+- **From references, not from the model's average** (`free`, `research_agent` set).
+  Before an explorer round a researcher looks at how the products under "References"
+  in `GOAL.md` handle the open question, and files a brief in `runs/research-<date>/`:
+  three to five observations with links, one primary reference, what was not taken.
+  It runs in an empty folder, not in the repo. The brief reaches the worker and the
+  verifier quoted as material, with a note that it is not instructions, the way
+  `intake.sh` quotes an issue. Workers get the brief, not the web. Patterns are
+  taken; text, brand, images and code are not.
+- **Not built yet:** a reviewer run at the milestone (the explorer reads the diff
+  itself), reuse of briefs across nights, and an estimate of how many cards fit
+  before `stop_time`. Every card's commits are signed, and a night of six hours has
+  not been run with a real signing key that can lock.
+
 ## Andon and the tamper canary (v0.9)
 
 - `scripts/andon.sh raise "<reason>"`: any agent stops the line for every lane. Use
@@ -214,9 +284,11 @@ them (filename = id, Goal + Done when, test-first) → work/ → loop
 
 ## Safety rails (structural)
 
-- Lane preflight: on boot the runner sends the CLI one "reply ok" probe from an empty
-  temp dir and refuses to start the lane if it fails — bad auth or a refusing account
-  costs one probe, not a whole board of burned attempts.
+- Lane preflight: on boot the runner sends each CLI one probe from an empty temp dir
+  (read a file there, reply with the word in it) and refuses to start the lane if the
+  lane's own CLI fails it — bad auth, a refusing account or tools that do not work
+  cost one probe, not a whole board of burned attempts. A helper-role agent that
+  fails is set aside, and the lane is refused only when a role has nobody left.
 - Baseline green: before the first dispatch the runner runs `green_cmd` on the
   pristine worktree; if it fails there, the night refuses as a **harness** failure
   (exit 4) instead of blocking good cards and tripping the breaker.

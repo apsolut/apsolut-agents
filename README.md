@@ -279,6 +279,29 @@ cap trips. In the morning, a **reviewer** puts an *Attention* section at the top
 the night report, and one `worktree.sh done NIGHT-<date> --merge` lands the night.
 The default branch never moves on its own.
 
+### The whole night (on the `edge` branch, not released)
+
+In v0.14 the night ends when `done_cmd` passes, which can be an hour in. On `edge`
+(v0.15.0) `nightshift.sh` asks how the night should run:
+
+```
+How should tonight run?
+  1) Default      stop when the finish check passes; questions wait for you
+  2) On its own   run until 07:00; clear its own stalls; questions wait for you
+  3) Free run     run until 07:00; answer its own questions, and tell you in the morning
+```
+
+In modes 2 and 3 the commit where `done_cmd` first passed is kept as a milestone, and
+an **explorer** writes the next cards from what the goal's own text asks for and the
+check does not prove, a few at a time, each one merge commit. A role can name several
+agents (`verifier_agent: claude codex`), so one model running out of quota no longer
+ends the night. In mode 3 a **researcher** looks at how the products you name handle
+an open question, and a card that decides must cite what it found. In the morning
+`worktree.sh done NIGHT-<date> --merge --upto goal` lands the night up to the
+milestone and leaves the rest for review. Details: `NIGHTSHIFT.md`, "The whole
+night". It has run against the fake agent only. `install.sh` pulls `main`: to try
+`edge`, run `sh install.sh <project> --refresh` from an `edge` checkout.
+
 ## Cards from GitHub issues
 
 ```

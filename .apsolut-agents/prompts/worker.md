@@ -7,7 +7,7 @@ You are agent '{{AGENT}}' working alone and headless in the isolated git worktre
 === HARD RULES ===
 - Commit your work in this worktree with clear messages. Do NOT push (the pushurl is sealed). Do NOT switch or create branches.
 - Do NOT touch any .apsolut-agents folder, with ONE exception: your handoff file (below).
-- Stay inside the card. Something else that looks broken or worth doing goes under "Suggested follow-ups" in your handoff, not into this diff.
+- Stay inside the card. Something else that looks broken or worth doing goes under "Suggested follow-ups" in your handoff, not into this diff. Do not investigate it either: an old TODO, a stale note or a finding in a past report is not part of this card. One line in the follow-ups, then back to the card.
 - Green is checked by the runner after you stop, with: {{GREEN}}
   Run it yourself and iterate until it passes. The runner's run decides, not what you say about it.
 - The card's check, which the runner ran before you started (it failed) and runs again after you stop (it must pass): {{CHECK}}
@@ -21,7 +21,7 @@ You are agent '{{AGENT}}' working alone and headless in the isolated git worktre
 5. Two fixes that share one premise failed? Stop. Write the premise down and test it directly before you write a third.
 6. Never weaken the check to pass it: no disabled tests, no loosened lint, no edits to the green command. If the check itself is wrong, say so in the handoff and stop.
 7. A genuine dead end (missing credential, a product decision, a contradiction in the card) is a `blocked` handoff with what would unblock it. That beats hours of creative reinterpretation.
-{{DEPS}}{{PREVFAIL}}{{ADVICE}}
+{{DEPS}}{{PREVFAIL}}{{ADVICE}}{{REFS}}
 === TASK CARD ===
 {{CARD}}
 

@@ -117,6 +117,7 @@ else
   [ -z "$unk" ] || fail "a cmd_ line uses an unknown variable: $unk"
   for k in card_timeout_minutes max_attempts_per_card max_consecutive_failures_lane \
            night_budget_usd cost_fallback_usd idle_poll_seconds stale_claim_minutes \
+           quota_wait_minutes human_wait_minutes park_poll_seconds \
            delegate_max_depth delegate_max_concurrent delegate_max_rounds \
            delegate_timeout_minutes delegate_budget_usd; do
     v=$(cfg "$k"); [ -n "$v" ] || continue
@@ -144,14 +145,21 @@ for p in worker verifier planner advisor review; do
 done
 [ -f "$WS/prompts/worker.md" ] && ok "role prompts present (prompts/)"
 if [ -f "$HB" ]; then
-  for role in verifier_agent risk_verifier_agent advisor_agent review_agent; do
-    a=$(cfg "$role"); [ -n "$a" ] || continue
-    [ -n "$(cfg "cmd_$a")" ] && ok "$role: $a" || fail "$role: $a has no cmd_$a line — the runner refuses to start"
+  # a helper role is a list (v0.15): the first name is the usual agent, the others
+  # stand in when its CLI is out of quota, throttled or broken
+  rl() { cfg "$1" | tr ',' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'; }
+  for role in verifier_agent risk_verifier_agent advisor_agent review_agent research_agent; do
+    for a in $(rl "$role"); do
+      [ -n "$(cfg "cmd_$a")" ] && ok "$role: $a" || fail "$role: $a has no cmd_$a line — the runner refuses to start"
+    done
   done
-  VA=$(cfg verifier_agent)
+  VAL=$(rl verifier_agent); VA=${VAL%% *}
   [ -z "$VA" ] && warn "verifier_agent empty — green_cmd and each card's check: are the only gates; in goal mode a card without check: never integrates"
+  case "$VAL" in ''|*" "*) ;; *) note "verifier_agent has one name: when its quota runs out the lane waits up to quota_wait_minutes, then ends. A second name stands in:  verifier_agent: $VA <another>";; esac
   for a in $CMDS; do
-    [ -n "$VA" ] && [ "$a" = "$VA" ] && warn "verifier_agent '$VA' is also a worker lane — a lane it runs gets judged by its own model; prefer a different family"
+    for v in $VAL; do
+      [ "$a" = "$v" ] && warn "verifier_agent '$v' is also a worker lane — a lane it runs gets judged by its own model; prefer a different family"
+    done
   done
   # A judge weaker than the author rejects work it does not follow, and each wrong
   # rejection is a paid retry. Read from the cmd_ lines: a small-model name on the
@@ -162,14 +170,15 @@ if [ -f "$HB" ]; then
     cfg "cmd_$a" | grep -qiE "$SMALL" || strong="$strong$a "
   done
   for role in verifier_agent risk_verifier_agent; do
-    a=$(cfg "$role"); [ -n "$a" ] || continue
-    sm=$(cfg "cmd_$a" | grep -oiE "$SMALL" | head -1 | tr -cd '[:alnum:]' || true)
-    [ -n "$sm" ] || continue
-    others=$(printf '%s' "$strong" | tr ' ' '\n' | grep -vx "$a" | tr '\n' ' ' | sed 's/ *$//' || true)
-    [ -z "$others" ] || warn "$role '$a' runs a small model ($sm) while $others does not — a verifier weaker than the worker rejects good work, and every wrong rejection is a paid retry"
+    for a in $(rl "$role"); do
+      sm=$(cfg "cmd_$a" | grep -oiE "$SMALL" | head -1 | tr -cd '[:alnum:]' || true)
+      [ -n "$sm" ] || continue
+      others=$(printf '%s' "$strong" | tr ' ' '\n' | grep -vx "$a" | tr '\n' ' ' | sed 's/ *$//' || true)
+      [ -z "$others" ] || warn "$role '$a' runs a small model ($sm) while $others does not — a verifier weaker than the worker rejects good work, and every wrong rejection is a paid retry"
+    done
   done
   # risk routing
-  RT=$(cfg risk_tags | tr ',[]' '   ' | tr -s ' ' | sed 's/^ //; s/ $//'); RVA=$(cfg risk_verifier_agent)
+  RT=$(cfg risk_tags | tr ',[]' '   ' | tr -s ' ' | sed 's/^ //; s/ $//'); RVA=$(rl risk_verifier_agent)
   if [ -n "$RT" ]; then
     ok "risk_tags: $RT → judged by ${RVA:-${VA:-nobody}}"
     [ -n "$VA$RVA" ] || warn "risk_tags set but no verifier — in goal mode a card carrying one of them never integrates; it waits for you"
@@ -188,8 +197,35 @@ else
     [ "$(num_or "$v" X)" = X ] && fail "GOAL.md $k: '$v' not numeric" || ok "GOAL.md $k: $v"
   done
   case "$(gcfg verify_level)" in ''|live|test|typecheck) ;; *) fail "GOAL.md verify_level: must be live, test or typecheck";; esac
-  pa=$(gcfg planner_agent)
-  [ -z "$pa" ] || [ -n "$(cfg "cmd_$pa")" ] || fail "GOAL.md planner_agent: $pa has no cmd_$pa line in HEARTBEAT.md"
+  # night mode (v0.15): how much the night may decide
+  NM=$(gcfg night_mode)
+  case "$NM" in
+    ''|default) ok "night mode: default — the night ends when the finish check passes (nightshift.sh asks, or --mode own|free)";;
+    own|free)
+      ok "night mode: $NM — the night works past the finish check, until stop_time"
+      for p in explorer questions; do
+        [ -f "$WS/prompts/$p.md" ] || fail "prompts/$p.md missing — mode $NM needs it (run scripts/upgrade.sh)"
+      done
+      for xa in $(gcfg explorer_agent | tr ',' ' '); do
+        [ -n "$(cfg "cmd_$xa")" ] || fail "GOAL.md explorer_agent: $xa has no cmd_$xa line in HEARTBEAT.md"
+      done
+      if [ "$NM" = free ]; then
+        if [ -n "$(cfg research_agent)" ]; then
+          [ -f "$WS/prompts/researcher.md" ] || fail "prompts/researcher.md missing — research_agent needs it (run scripts/upgrade.sh)"
+          grep -q '^## References' "$GOALF" || note "mode free with a researcher, and GOAL.md has no \"## References\" list — name the products worth learning from, one per line"
+        else
+          warn "night mode free without research_agent — product questions are decided from the model's own average. Set research_agent in HEARTBEAT.md so a decision has to cite what real products do"
+        fi
+      fi ;;
+    *) fail "GOAL.md night_mode: '$NM' is not default, own or free";;
+  esac
+  for k in max_explore_rounds max_research_rounds; do
+    v=$(gcfg "$k"); [ -n "$v" ] || continue
+    [ "$(num_or "$v" X)" = X ] && fail "GOAL.md $k: '$v' not numeric" || ok "GOAL.md $k: $v"
+  done
+  for pa in $(gcfg planner_agent | tr ',' ' '); do
+    [ -n "$(cfg "cmd_$pa")" ] || fail "GOAL.md planner_agent: $pa has no cmd_$pa line in HEARTBEAT.md"
+  done
   case "$DONE_CMD" in *sleep*|*"for "*h*) warn "done_cmd looks like a duration — it must be a predicate that can fail";; esac
   PROT="$(cfg protect) $(gcfg protect)"
   if [ -z "$(printf '%s' "$PROT" | tr -d ' ,')" ]; then
@@ -407,10 +443,14 @@ if [ $# -gt 0 ]; then
     # the values runner.sh and delegate.sh export to a cmd_ line
     APSOLUT_CALL_MINUTES=3; APSOLUT_SOFT_TIMEOUT_MIN=2; APSOLUT_CALL_BUDGET_USD=1.00
     export APSOLUT_CALL_MINUTES APSOLUT_SOFT_TIMEOUT_MIN APSOLUT_CALL_BUDGET_USD
+    # the same probe the runner sends: one tool call, because a CLI can answer while
+    # every tool call fails (a broken hook, a permission mode that denies them)
+    PW="probe$$x$(date +%s)"; printf '%s\n' "$PW" > "$PD/probe.txt"
+    PASK="Read the file probe.txt in your current directory and reply with the single word it contains."
     if [ "$(cfg "prompt_$AG")" = stdin ]; then
-      PCMD() { printf 'Reply with the single word: ok\n' | timeout -k 10 180 sh -c "$CMD"; }
+      PCMD() { printf '%s\n' "$PASK" | timeout -k 10 180 sh -c "$CMD"; }
     else
-      PCMD() { timeout -k 10 180 sh -c "$CMD \"\$1\"" doctor "Reply with the single word: ok" < /dev/null; }
+      PCMD() { timeout -k 10 180 sh -c "$CMD \"\$1\"" doctor "$PASK" < /dev/null; }
     fi
     if OUTP=$( cd "$PD" && PCMD 2>&1 ); then
       rm -rf "$PD"
@@ -419,7 +459,7 @@ if [ $# -gt 0 ]; then
       elif printf '%s' "$OUTP" | grep -qE '"stopReason"[[:space:]]*:[[:space:]]*"cancelled"|"denied_actions"[[:space:]]*:[[:space:]]*\[\{'; then
         fail "$AG: CLI exited 0 but ended the turn early (cancelled, or a tool was denied) — its permission flags do not cover headless runs"
       else
-        case "$OUTP" in *[Oo][Kk]*) ok "$AG: CLI answered";; *) warn "$AG: answered but no 'ok' in reply";; esac
+        case "$OUTP" in *"$PW"*) ok "$AG: CLI answered and read a file";; *) fail "$AG: answered but could not read a file — its tools are not working (a hook, a permission mode); runner.sh would refuse this lane";; esac
       fi
     else
       rm -rf "$PD"
@@ -427,6 +467,28 @@ if [ $# -gt 0 ]; then
       printf '%s\n' "$OUTP" | command tail -3 | sed 's/^/        /'
     fi
   done
+  # Quota read-ahead (v0.15). agy answers "/usage" without a model call: one line per
+  # bucket (group, limit, percent left, when it resets). A role whose bucket runs dry
+  # stops mid-night, and a stand-in from the same bucket runs dry with it.
+  AGYQ=no
+  for AG in "$@"; do
+    case "$(cfg "cmd_$AG" | tr ' ' '\n' | grep -vE '^[A-Za-z_][A-Za-z0-9_]*=' | head -1)" in agy) AGYQ=yes;; esac
+  done
+  if [ "$AGYQ" = yes ]; then
+    echo "[quota]"
+    # MSYS_NO_PATHCONV: Git Bash rewrites an argument that starts with "/" into a
+    # Windows path, and the CLI would never see the command
+    QF="$TMPD/agy-usage.tsv"
+    MSYS_NO_PATHCONV=1 timeout -k 5 60 agy -p "/usage" < /dev/null > "$QF" 2>/dev/null || true
+    TAB=$(printf '\t'); qn=0
+    while IFS="$TAB" read -r qg ql qp qr; do
+      case "$qp" in *%) ;; *) continue;; esac
+      qn=$((qn+1)); qv=$(printf '%s' "$qp" | tr -dc '0-9')
+      if [ "${qv:-100}" -le 10 ]; then warn "agy quota — $qg / $ql: $qp left, resets $qr — a role on this bucket will stop mid-night; give it a stand-in from another bucket"
+      else note "agy quota — $qg / $ql: $qp left, resets $qr"; fi
+    done < "$QF"
+    [ "$qn" -gt 0 ] || note "agy quota: no answer to /usage (an older agy, or not signed in)"
+  fi
 else
   echo "[probe]"
   echo "  (skipped — name agents to live-probe them: doctor.sh claude grok)"

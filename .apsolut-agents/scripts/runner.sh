@@ -1,9 +1,16 @@
 #!/bin/sh
 # apsolut-agents: tier=2 kind=doc
 # SPDX-License-Identifier: MIT — (c) 2026 Aleksandar Perisic (apsolut) — https://github.com/apsolut/apsolut-agents
-# runner.sh <agent> [--once|--drain] — Night Shift: overnight task runner, one lane per agent.
+# runner.sh <agent> [--once|--drain] [--mode default|own|free] — Night Shift: overnight
+# task runner, one lane per agent.
 #   --once   one card through the whole pipeline, then stop (the supervised v0 gate)
 #   --drain  work until the board is empty (or the goal is met), then stop; no idle wait
+#   --mode   how much the night may decide (v0.15; GOAL.md night_mode is the standing answer):
+#            default  stop when the finish check passes; questions wait for the human
+#            own      run to stop_time: clear its own stalls, and past the finish check
+#                     keep working on what the goal's text asks and the check does not prove
+#            free     as own, and answer product questions itself, each one recorded
+#   --questions  no night: print what the planner would otherwise guess at (nightshift.sh asks)
 # Rule-based control only. The default branch never moves overnight, kill is
 # terminal, and a claim is a mkdir mutex plus a card rewrite. Provider errors back
 # off instead of tripping the breaker. See NIGHTSHIFT.md.
@@ -19,14 +26,21 @@ set -eu
 GIT_TERMINAL_PROMPT=0; GCM_INTERACTIVE=never; GH_PROMPT_DISABLED=1
 export GIT_TERMINAL_PROMPT GCM_INTERACTIVE GH_PROMPT_DISABLED
 
-AGENT=${1:?usage: runner.sh <agent> [--once|--drain]}
-ONCE=no; DRAIN=no
-case "${2:-}" in
-  --once) ONCE=yes; DRAIN=yes ;;
-  --drain) DRAIN=yes ;;
-  "") ;;
-  *) echo "usage: runner.sh <agent> [--once|--drain]" >&2; exit 1 ;;
-esac
+USAGE="usage: runner.sh <agent> [--once|--drain] [--mode default|own|free] [--questions]"
+AGENT=${1:?$USAGE}
+ONCE=no; DRAIN=no; MODE_ARG=""; QUESTIONS=no
+shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --once) ONCE=yes; DRAIN=yes ;;
+    --drain) DRAIN=yes ;;
+    --mode) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 1; }; MODE_ARG=$2; shift ;;
+    --mode=*) MODE_ARG=${1#--mode=} ;;
+    --questions) QUESTIONS=yes ;;
+    *) echo "$USAGE" >&2; exit 1 ;;
+  esac
+  shift
+done
 DID_ONE=no
 
 WS=$(cd "$(dirname "$0")/.." && pwd)
@@ -97,12 +111,21 @@ STALE_MIN=$(num_or "$(cfg stale_claim_minutes)" "$(num_or "$(cfg stall_claim_min
 GREEN=$(cfg green_cmd)
 NTFY=$(cfg notify_url)
 CMD=$(cfg "cmd_$AGENT")
-VERIFIER=$(cfg verifier_agent); ADVISOR=$(cfg advisor_agent); REVIEWER=$(cfg review_agent)
+# A helper role takes a list (v0.15): the first name is the usual agent, the others
+# stand in when its CLI is out of quota, throttled or broken.
+#   verifier_agent: claude codex
+rlist() { printf '%s' "$1" | tr ',' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'; }
+VERIFIERS=$(rlist "$(cfg verifier_agent)"); ADVISORS=$(rlist "$(cfg advisor_agent)"); REVIEWERS=$(rlist "$(cfg review_agent)")
+ADVISOR=${ADVISORS%% *}; REVIEWER=${REVIEWERS%% *}
 VERIFY_LEVEL=$(cfg verify_level); VERIFY_LEVEL=${VERIFY_LEVEL:-test}
 # risk routing: a card whose risk: list holds one of risk_tags is judged by
 # risk_verifier_agent (else verifier_agent), and in goal mode it never integrates on
 # its check: alone. Empty risk_tags = off.
-RISK_TAGS=$(cfg risk_tags | tr ',[]' '   '); RISK_VERIFIER=$(cfg risk_verifier_agent)
+RISK_TAGS=$(cfg risk_tags | tr ',[]' '   ')
+RISK_VERIFIERS=$(rlist "$(cfg risk_verifier_agent)")
+# waiting on quota (v0.15): how long a lane waits for a role's agents to get their
+# quota back when no other agent can stand in. 0 = end the lane at once (exit 7).
+QUOTA_WAIT=$(num_or "$(cfg quota_wait_minutes)" 30); QUOTA_WAIT=${QUOTA_WAIT%%.*}
 CHECK_MIN=$(pos_int_or "$(cfg check_timeout_minutes)" 30)
 # the runner's own commits and merges are signed: a signing program that waits for a
 # human (a locked key manager) must not hold the lane for ever
@@ -132,7 +155,29 @@ if [ "$GOAL_MODE" = yes ]; then
 fi
 MAX_ROUNDS=$(num_or "$(gcfg max_plan_rounds)" 4)
 MAX_CARDS=$(num_or "$(gcfg max_cards_per_round)" 5)
-PLANNER=$(gcfg planner_agent); PLANNER=${PLANNER:-$AGENT}
+PLANNERS=$(rlist "$(gcfg planner_agent)"); PLANNERS=${PLANNERS:-$AGENT}
+# Night mode (v0.15): how much the night may decide. --mode wins over GOAL.md
+# night_mode; neither means default, which is the night as it always was.
+MODE=${MODE_ARG:-$(gcfg night_mode)}; MODE=${MODE:-default}
+case "$MODE" in default|own|free) ;; *) echo "error: night mode '$MODE' is not default, own or free" >&2; exit 1;; esac
+# the modes need a finish check to work past: with no goal there is nothing to explore
+if [ "$GOAL_MODE" != yes ] && [ "$MODE" != default ]; then
+  echo "runner[$AGENT]: mode $MODE needs GOAL.md done_cmd — running the board as mode default" >&2; MODE=default
+fi
+# a night that runs to stop_time waits longer for quota, unless HEARTBEAT says how long
+if [ "$MODE" != default ] && [ -z "$(cfg quota_wait_minutes)" ]; then QUOTA_WAIT=360; fi
+# the explorer writes the cards past the finish check; the planner's list unless named
+EXPLORERS=$(rlist "$(gcfg explorer_agent)"); EXPLORERS=${EXPLORERS:-$PLANNERS}
+MAX_XROUNDS=$(num_or "$(gcfg max_explore_rounds)" 12)
+# Mode free decides from references, not from the model's own average: research_agent
+# looks at how named products do a thing and files a brief the explorer must cite.
+RESEARCHERS=$(rlist "$(cfg research_agent)")
+MAX_RROUNDS=$(num_or "$(gcfg max_research_rounds)" 2)
+RDIR="$WS/runs/research-$DATE"; RROUND_FILE="$WS/runs/.research-rounds-$DATE"
+RREQ="$WS/runs/research-requests-$DATE.md"
+# the commit where the finish check first passed tonight (modes own and free)
+MILESTONE_F="$WS/runs/.milestone-$DATE"
+past_goal() { [ -f "$MILESTONE_F" ]; }
 # protect: git pathspecs no card may change (the judge: the predicate's script, the
 # acceptance tests, the green script, CI config). HEARTBEAT applies to every night,
 # GOAL.md adds goal-specific ones. A card diff touching one is red.
@@ -144,13 +189,19 @@ case "$EXCL" in /*|?:*) ;; *) EXCL="$REPO/$EXCL";; esac
 mkdir -p "$(dirname "$EXCL")"; grep -qx "/$OUTD/" "$EXCL" 2>/dev/null || echo "/$OUTD/" >> "$EXCL"
 
 ROLES="$AGENT"
-for r in "$VERIFIER" "$RISK_VERIFIER" "$ADVISOR" "$REVIEWER"; do [ -n "$r" ] && ROLES="$ROLES $r"; done
-[ "$GOAL_MODE" = yes ] && ROLES="$ROLES $PLANNER"
+for r in $VERIFIERS $RISK_VERIFIERS $ADVISORS $REVIEWERS; do ROLES="$ROLES $r"; done
+[ "$GOAL_MODE" = yes ] && ROLES="$ROLES $PLANNERS"
+[ "$MODE" != default ] && ROLES="$ROLES $EXPLORERS"
+[ "$MODE" = free ] && ROLES="$ROLES $RESEARCHERS"
 ROLES=$(printf '%s\n' $ROLES | awk '!s[$0]++' | tr '\n' ' ')
 for r in $ROLES; do
   [ -n "$(cfg "cmd_$r")" ] || { echo "error: role agent '$r' has no cmd_$r in HEARTBEAT.md" >&2; exit 1; }
 done
-for p in worker verifier planner advisor review; do
+NEEDP="worker verifier planner advisor review"
+[ "$MODE" != default ] && NEEDP="$NEEDP explorer"
+[ "$MODE" = free ] && [ -n "$RESEARCHERS" ] && NEEDP="$NEEDP researcher"
+[ "$QUESTIONS" = yes ] && NEEDP="$NEEDP questions"
+for p in $NEEDP; do
   [ -f "$WS/prompts/$p.md" ] || { echo "error: prompts/$p.md missing — run scripts/upgrade.sh" >&2; exit 1; }
 done
 
@@ -262,7 +313,74 @@ t_min() { echo $(( ( $(date +%s) - T0 + 59 ) / 60 )); }
 throttled() { # $1 output file, $2 rc
   case "${2:-0}" in 124|137) return 1;; esac   # our own timeout kill, not the provider
   [ "${2:-0}" -ne 0 ] || grep -q '"is_error"[[:space:]]*:[[:space:]]*true' "$1" 2>/dev/null || return 1
-  command tail -40 "$1" 2>/dev/null | grep -qiE 'rate.?limit|quota exceeded|overloaded|too many requests|service.{0,15}unavailable|internal server error|bad gateway|gateway time.?out|(http|status( code)?|api.?error|error.?code)[^0-9A-Za-z]{0,4}(429|50[0-4]|529)([^0-9]|$)'
+  command tail -40 "$1" 2>/dev/null | grep -qiE 'rate.?limit|quota (exceeded|reached)|usage limit|(session|weekly) limit|resource.?exhausted|overloaded|too many requests|service.{0,15}unavailable|internal server error|bad gateway|gateway time.?out|(http|status( code)?|api.?error|error.?code)[^0-9A-Za-z]{0,4}(429|50[0-4]|529)([^0-9]|$)'
+}
+# Seconds until a CLI says its quota is back, read from the last lines of a failed
+# call: "Resets in 4h28m30s" (agy), "try again at 3:04 PM" (codex), "resets 3:45pm"
+# (claude). Prints 0 when it names nothing a script can use (a date, "later").
+reset_secs() { # $1 output file
+  command tail -40 "$1" 2>/dev/null | awk -v now="$(date +%H:%M:%S)" '
+    BEGIN { split(now, n, ":"); nowsec = n[1]*3600 + n[2]*60 + n[3]; best = 0 }
+    { l = tolower($0)
+      if (match(l, /resets? in [0-9]+[hms][0-9hms ]*/)) {
+        d = substr(l, RSTART, RLENGTH); sub(/resets? in /, "", d); s = 0
+        while (match(d, /[0-9]+[hms]/)) {
+          v = substr(d, RSTART, RLENGTH-1) + 0; u = substr(d, RSTART+RLENGTH-1, 1)
+          s += (u == "h" ? v*3600 : (u == "m" ? v*60 : v)); d = substr(d, RSTART+RLENGTH) }
+        if (s > 0) best = s
+      } else if (match(l, /(try again at|resets at|resets) [0-9]+(:[0-9][0-9])? ?(am|pm)/)) {
+        t = substr(l, RSTART, RLENGTH); sub(/^(try again at|resets at|resets) /, "", t)
+        pm = (t ~ /pm/); gsub(/ ?(am|pm)/, "", t); split(t, c, ":"); h = c[1] + 0; m = c[2] + 0
+        if (h == 12) h = 0
+        if (pm) h += 12
+        s = h*3600 + m*60 - nowsec; if (s <= 0) s += 86400
+        best = s
+      } }
+    END { print best + 0 }'
+}
+
+# --- agents that are down for now (v0.15) -------------------------------------------
+# A CLI that is out of quota, throttled or broken is marked down for the night in
+# runs/.down-<date>-<agent>: "<epoch it may be back, 0 = until someone fixes it> <why>".
+# A role skips a down agent and takes the next name on its list. Lanes share the
+# marks, and a preflight probe that passes clears one.
+down_file() { echo "$WS/runs/.down-$DATE-$1"; }
+mark_down() { # $1 agent, $2 epoch (0 = until fixed), $3 why
+  printf '%s %s\n' "${2:-0}" "$3" > "$(down_file "$1")"
+  if [ "${2:-0}" -gt 0 ]; then mdm=$(( ( $2 - $(date +%s) + 59 ) / 60 )); mdt="for about ${mdm}m"; else mdt="until it is fixed"; fi
+  tick "$1 is down $mdt: $3"
+  trail lane "set $1 aside $mdt" "$3" "runs/.down-$DATE-$1" down
+}
+# down until its CLI says it is back; fifteen minutes when it does not say
+bench() { # $1 agent, $2 output of the failed call, $3 why
+  bs=$(reset_secs "$2"); [ "$bs" -gt 0 ] || bs=900
+  mark_down "$1" $(( $(date +%s) + bs )) "$3"
+}
+agent_up() { # $1 agent → 0 when it is not marked down, or its time has come
+  adf=$(down_file "$1"); [ -f "$adf" ] || return 0
+  adu=$(awk 'NR==1{print $1}' "$adf" 2>/dev/null || true); case "$adu" in ''|*[!0-9]*) adu=0;; esac
+  if [ "$adu" -gt 0 ] && [ "$(date +%s)" -ge "$adu" ]; then rm -f "$adf" 2>/dev/null || true; return 0; fi
+  return 1
+}
+pick_agent() { # $1 list → the first agent on it that is up; nothing when all are down
+  for pka in $1; do if agent_up "$pka"; then echo "$pka"; return 0; fi; done
+  return 1
+}
+earliest_back() { # $1 list → the soonest known return among its down agents (0 = none known)
+  ebk=0
+  for pka in $1; do
+    adf=$(down_file "$pka"); [ -f "$adf" ] || continue
+    adu=$(awk 'NR==1{print $1}' "$adf" 2>/dev/null || true); case "$adu" in ''|*[!0-9]*) continue;; esac
+    [ "$adu" -gt 0 ] || continue
+    if [ "$ebk" -eq 0 ] || [ "$adu" -lt "$ebk" ]; then ebk=$adu; fi
+  done
+  echo "$ebk"
+}
+down_why() { # $1 list → "agent: why; agent: why"
+  for pka in $1; do
+    adf=$(down_file "$pka"); [ -f "$adf" ] || continue
+    printf '%s: %s; ' "$pka" "$(sed -n '1s/^[0-9]* //p' "$adf")"
+  done | sed 's/; $//'
 }
 # run a check command in a worktree with a hard cap; $1 dir, $2 cmd, $3 out (append)
 run_check() { ( cd "$1" && timeout -k 30 $(( CHECK_MIN * 60 )) sh -c "$2" ) >> "$3" 2>&1; }
@@ -415,6 +533,30 @@ goal_text() {
   fi
 }
 
+TABC=$(printf '\t')
+# --- questions before the human leaves (v0.15; nightshift.sh asks them) -------------
+# No night starts here. The planner reads the goal and names what it would otherwise
+# guess at, each with its own pick. Printed as "<question><TAB><pick>" lines, three
+# at most. Nothing is written to the board.
+if [ "$QUESTIONS" = yes ]; then
+  [ "$GOAL_MODE" = yes ] || exit 0
+  QAG=$(pick_agent "$PLANNERS" || true); [ -n "$QAG" ] || exit 0
+  QD=$(mktemp -d); QWT="$QD/wt"
+  git -C "$REPO" worktree add -q --detach "$QWT" HEAD >/dev/null 2>&1 || { rm -rf "$QD"; exit 0; }
+  QOUTW=$(out_path "$QWT" questions.md)
+  p_begin; pv AGENT "$QAG"; pv GOAL "$(goal_text)"; pv MODE "$MODE"; pv OUT_PATH "$QOUTW"
+  p_render questions "$WS/runs/.questions-$DATE.prompt"
+  run_cli "$QAG" "$QWT" "$HELPER_MIN" "$WS/runs/.questions-$DATE.prompt" "$WS/runs/.questions-$DATE.out" || true
+  charge "$WS/runs/.questions-$DATE.out" "$(t_min)" "$QAG"
+  # one question per line: "- <question> | PICK: <the planner's own pick>"
+  if [ -s "$QOUTW" ]; then
+    sed -n "s/^[-*[:space:]]*\\(.*[^[:space:]]\\)[[:space:]]*|[[:space:]]*PICK:[[:space:]]*\\(.*\\)\$/\\1${TABC}\\2/p" "$QOUTW" | head -3
+  fi
+  git -C "$REPO" worktree remove --force "$QWT" >/dev/null 2>&1 || true
+  rm -rf "$QD" 2>/dev/null || true
+  exit 0
+fi
+
 # --- lane singleton: one runner per agent name -----------------------------------
 LANE="$WS/claims/.lane-$AGENT"
 if ! mkdir "$LANE" 2>/dev/null; then
@@ -485,35 +627,58 @@ unlock() { rm -rf "${WS:?}/claims/$1"; }
 # account, dead binary — would otherwise march the whole board, charging an attempt
 # plus fallback cost per card (cost a full night in the field, 2026-08-11). A dead
 # verifier would make every card unverified, so roles are probed too.
-probe_role() { # $1 agent → 0 when its CLI answers; else PROBE_WHY and PROBE_OUT say why not
+# The probe needs one tool call (v0.15): read a file, say what is in it. A CLI can
+# answer "ok" while every tool call fails (a broken hook, a permission mode that
+# denies them), and then no card can be worked: two attempts read as a failed task
+# and two empty planner rounds as a plateau (cost a night in the field, 2026-11-14).
+PROBE_ASK="Read the file probe.txt in your current directory and reply with the single word it contains."
+probe_role() { # $1 agent → 0 when its CLI answers and can use a tool; else PROBE_WHY and PROBE_OUT say why not
   PROBE_DIR=$(mktemp -d); PROBE_OUT=""; pbrc=0; PROBE_WHY=""
   rcmd=$(cfg "cmd_$1")
+  PROBE_WORD="probe$$x$(date +%s)"
+  printf '%s\n' "$PROBE_WORD" > "$PROBE_DIR/probe.txt"
   # the answer goes to a file, not a pipe: a child the CLI leaves behind would keep a
   # pipe open, and the probe would wait for it long after its 180 seconds
   pbf="$WS/runs/.probe-$AGENT-$1.out"
   if [ "$(cfg "prompt_$1")" = stdin ]; then
-    ( cd "$PROBE_DIR" && call_env 3 && printf 'Reply with the single word: ok\n' | timeout -k 10 180 sh -c "$rcmd" ) > "$pbf" 2>&1 || pbrc=$?
+    ( cd "$PROBE_DIR" && call_env 3 && printf '%s\n' "$PROBE_ASK" | timeout -k 10 180 sh -c "$rcmd" ) > "$pbf" 2>&1 || pbrc=$?
   else
-    ( cd "$PROBE_DIR" && call_env 3 && timeout -k 10 180 sh -c "$rcmd \"\$1\"" runner "Reply with the single word: ok" ) < /dev/null > "$pbf" 2>&1 || pbrc=$?
+    ( cd "$PROBE_DIR" && call_env 3 && timeout -k 10 180 sh -c "$rcmd \"\$1\"" runner "$PROBE_ASK" ) < /dev/null > "$pbf" 2>&1 || pbrc=$?
   fi
-  PROBE_OUT=$(cat "$pbf" 2>/dev/null || true)
+  PROBE_OUT=$(cat "$pbf" 2>/dev/null || true); PROBE_FILE=$pbf; PROBE_RC=$pbrc
   rm -rf "$PROBE_DIR" 2>/dev/null || true
   [ "$pbrc" -ne 0 ] && PROBE_WHY="exited non-zero"
   [ -z "$PROBE_WHY" ] && printf '%s' "$PROBE_OUT" | grep -q '"is_error"[[:space:]]*:[[:space:]]*true' && PROBE_WHY="returned is_error:true"
   [ -z "$PROBE_WHY" ] && printf '%s' "$PROBE_OUT" | grep -qE '"stopReason"[[:space:]]*:[[:space:]]*"cancelled"|"denied_actions"[[:space:]]*:[[:space:]]*\[\{' && PROBE_WHY="ended the turn early (cancelled, or a tool was denied)"
-  [ -z "$PROBE_WHY" ] && { printf '%s' "$PROBE_OUT" | grep -qiw 'ok' || PROBE_WHY="returned no 'ok'"; }
+  [ -z "$PROBE_WHY" ] && { printf '%s' "$PROBE_OUT" | grep -q "$PROBE_WORD" || PROBE_WHY="answered but could not read a file: its tools are not working"; }
   [ -z "$PROBE_WHY" ]
 }
 for r in $ROLES; do
-  probe_role "$r" && continue
+  if probe_role "$r"; then rm -f "$(down_file "$r")" 2>/dev/null || true; continue; fi
   why=$PROBE_WHY
-  if [ -n "$why" ]; then
+  if [ "$r" = "$AGENT" ]; then
     echo "error: preflight probe for '$r' $why — refusing to start the lane" >&2
     printf '%s\n' "$PROBE_OUT" | command tail -5 >&2
     tick "preflight probe FAILED ($r): $why — lane refused"
     notify "preflight probe for $r failed ($why) — lane refused"
     FINISHED=yes; exit 1
   fi
+  # a helper agent that does not answer is set aside: its role goes on with the next
+  # name on the list, and the lane is refused only when a role has nobody left
+  if throttled "$PROBE_FILE" "$PROBE_RC"; then bench "$r" "$PROBE_FILE" "out of quota or throttled at the preflight probe"
+  else mark_down "$r" 0 "preflight probe $why"; fi
+done
+PL_FOR_GOAL=""; [ "$GOAL_MODE" = yes ] && PL_FOR_GOAL=$PLANNERS
+XP_FOR_MODE=""; [ "$MODE" != default ] && XP_FOR_MODE=$EXPLORERS
+RS_FOR_MODE=""; [ "$MODE" = free ] && RS_FOR_MODE=$RESEARCHERS
+for pair in "verifier:$VERIFIERS" "risk verifier:$RISK_VERIFIERS" "advisor:$ADVISORS" "reviewer:$REVIEWERS" "planner:$PL_FOR_GOAL" "explorer:$XP_FOR_MODE" "researcher:$RS_FOR_MODE"; do
+  prole=${pair%%:*}; plist=${pair#*:}
+  [ -n "$plist" ] || continue
+  pick_agent "$plist" >/dev/null && continue
+  echo "error: no $prole agent passed the preflight probe ($(down_why "$plist")) — refusing to start the lane" >&2
+  tick "preflight probe FAILED ($prole): $(down_why "$plist") — lane refused"
+  notify "no $prole agent passed the preflight probe — lane refused"
+  FINISHED=yes; exit 1
 done
 tick "preflight probe ok ($ROLES)"
 
@@ -635,6 +800,11 @@ integrate() { # $1 id, $2 branch, $3 log, $4 card check (optional) → 0 merged,
     echo "check @ merge candidate: $4" >> "$3"
     run_check "$NIGHT_WT" "$4" "$3" || { ok=no; echo "GREEN RED on the night branch: the card's check fails after the merge" >> "$3"; }
   fi
+  # past the milestone the finish check is a ratchet: whatever lands must leave it green
+  if [ "$ok" = yes ] && past_goal; then
+    echo "done_cmd @ merge candidate (past the goal the finish check must stay green): $DONE_CMD" >> "$3"
+    run_check "$NIGHT_WT" "$DONE_CMD" "$3" || { ok=no; echo "GREEN RED on the night branch: the finish check fails after the merge" >> "$3"; }
+  fi
   # untracked output (coverage/, .tsbuildinfo, a sqlite file) is fine; edits to
   # tracked files mean green is not a pure check
   [ "$ok" = yes ] && [ -n "$(git -C "$NIGHT_WT" status --porcelain -uno | grep -v '\.apsolut-agents' || true)" ] && {
@@ -743,7 +913,9 @@ handoff_digest() { # latest handoff per card touched tonight: notes, follow-ups,
   done | head -200
 }
 LAST_ROUND_IDS=""; NOPROG=0
-plan_round() { # 0 = cards accepted, 1 = STUCK, 2 = no usable cards, 3 = rounds exhausted, 4 = throttled
+plan_round() { # 0 = cards accepted, 1 = STUCK, 2 = no usable cards, 3 = rounds exhausted, 4 = the planner was set aside (round not counted), 5 = no planner is up
+  PLAG=$(pick_agent "$PLANNERS" || true)
+  [ -n "$PLAG" ] || return 5
   R=$(( $(num_or "$(cat "$ROUND_FILE" 2>/dev/null || echo 0)" 0) + 1 ))
   [ "$R" -le "$MAX_ROUNDS" ] || return 3
   echo "$R" > "$ROUND_FILE"
@@ -756,9 +928,10 @@ plan_round() { # 0 = cards accepted, 1 = STUCK, 2 = no usable cards, 3 = rounds 
 NONE of these reached the night branch. Attack the premise the last round shared before planning again."
   else lr="(first round tonight)"; fi
   p_begin
-  pv AGENT "$PLANNER"; pv WT "$NIGHT_WT"; pv BRANCH "$NIGHT_BR"; pv GOAL "$(goal_text)"
+  pv AGENT "$PLAG"; pv WT "$NIGHT_WT"; pv BRANCH "$NIGHT_BR"; pv GOAL "$(goal_text)"
   pv DONE_CMD "$DONE_CMD"; pv DONE_OUT "$(command tail -40 "$WS/runs/.done-$DATE.out" 2>/dev/null)"
   pv BOARD "$(board_table)"; pv HANDOFFS "$(handoff_digest)"; pv LAST_ROUND "$lr"
+  pv ANSWERS "$(answers_text)"
   # The planner reads a detached snapshot of the night tip, never the night worktree:
   # another lane may integrate while it plans, and nothing the planner does can
   # touch that branch. Its cards come back through the snapshot's output folder.
@@ -768,10 +941,10 @@ NONE of these reached the night branch. Attack the premise the last round shared
   PSTAGE=$(out_path "$PSNAP" plan); mkdir -p "$PSTAGE"
   pv MAX_CARDS "$MAX_CARDS"; pv STAGE "$PSTAGE"; pv NEXT_ID "G$(date +%m%d)r$R-1"
   PF="$STAGE/.prompt.md"; p_render planner "$PF"
-  guard_begin; tick "plan round $R ($PLANNER)"
-  prc=0; run_cli "$PLANNER" "$PSNAP" "$HELPER_MIN" "$PF" "$STAGE/.out" || prc=$?
-  charge "$STAGE/.out" "$(t_min)" "$PLANNER"
-  guard_end "planner $PLANNER" || finish "andon: tamper by the planner" 5
+  guard_begin; tick "plan round $R ($PLAG)"
+  prc=0; run_cli "$PLAG" "$PSNAP" "$HELPER_MIN" "$PF" "$STAGE/.out" || prc=$?
+  charge "$STAGE/.out" "$(t_min)" "$PLAG"
+  guard_end "planner $PLAG" || finish "andon: tamper by the planner" 5
   for f in "$PSTAGE"/*.md; do [ -f "$f" ] && cp "$f" "$STAGE/"; done
   [ -n "$(git -C "$PSNAP" status --porcelain -uno 2>/dev/null)" ] && \
     trail plan "discarded planner edits to its snapshot" "the planner may only write cards" "$STAGE" discarded
@@ -779,7 +952,16 @@ NONE of these reached the night branch. Attack the premise the last round shared
   git -C "$NIGHT_WT" worktree prune >/dev/null 2>&1 || true
   if throttled "$STAGE/.out" "$prc" && ! ls "$STAGE"/*.md >/dev/null 2>&1; then
     echo $(( R - 1 )) > "$ROUND_FILE"
+    bench "$PLAG" "$STAGE/.out" "the planner's CLI is out of quota or throttled"
     trail plan "backed off the planner" "provider throttle; the round is not counted" "$STAGE/.out" backoff
+    return 4
+  fi
+  # A call that left nothing at all, no card and no STUCK.md: before an empty round
+  # counts toward the plateau, the CLI proves it can still do its work.
+  if ! ls "$STAGE"/*.md >/dev/null 2>&1 && ! probe_role "$PLAG"; then
+    echo $(( R - 1 )) > "$ROUND_FILE"
+    mark_down "$PLAG" 0 "the planner's CLI $PROBE_WHY"
+    trail plan "set the planner aside" "its CLI $PROBE_WHY; the round is not counted" "$STAGE/.out" down
     return 4
   fi
   if [ -f "$STAGE/STUCK.md" ]; then
@@ -787,20 +969,33 @@ NONE of these reached the night branch. Attack the premise the last round shared
     trail plan "planner says the goal needs a human" "$(head -c 200 "$STAGE/STUCK.md")" "runs/STUCK-$DATE.md" stuck
     return 1
   fi
+  accept_staged "$STAGE" "$PLAG r$R" ""
+  [ -n "$ACC" ] || { LAST_ROUND_IDS=""; return 2; }
+  LAST_ROUND_IDS=$ACC; LAST_KIND=plan
+  printf '\n### %s — %s (night shift)\n- plan round %s (%s): %s\n' "$AGENT" "$DATE" "$R" "$PLAG" "$ACC" >> "$LOG"
+  return 0
+}
+# Publish the cards a planning role staged: validate each, finish the staged copy,
+# then move it into work/ in one step. ACC holds the accepted ids afterwards.
+# $1 stage folder, $2 "<agent> <round>" for planned_by, $3 an extra validator or ""
+ACC=""
+accept_staged() {
   ACC=""; n=0
-  for f in "$STAGE"/*.md; do
+  for f in "$1"/*.md; do
     [ -f "$f" ] || continue
-    case "$(basename "$f")" in STUCK.md|.*) continue;; esac
+    case "$(basename "$f")" in STUCK.md|QUESTIONS.md|RESEARCH.md|.*) continue;; esac
     [ "$n" -lt "$MAX_CARDS" ] || { trail plan "dropped $(basename "$f")" "over max_cards_per_round" "$f" dropped; continue; }
-    if why=$(card_ok "$f"); then
+    if why=$(card_ok "$f") && { [ -z "$3" ] || why=$("$3" "$f"); }; then
       id=$(fm_get "$f" id)
       # finish the staged copy, then publish it in one step: another lane must never
       # see, and claim, a card that is still being rewritten
-      fm_set "$f" planned_by "$PLANNER r$R"
+      fm_set "$f" planned_by "$2"
       fm_set "$f" updated "$DATE"
       # a planner does not pick lanes or pin branches: any lane may claim its cards
       fm_set "$f" owner any
       fm_set "$f" branch null; fm_set "$f" worktree null
+      # a card written past the finish check is marked by the runner, not by its author
+      if [ -n "$3" ]; then fm_set "$f" phase beyond; fi
       if cp "$f" "$WS/work/.$id.md.new" 2>/dev/null && mv -f "$WS/work/.$id.md.new" "$WS/work/$id.md" 2>/dev/null; then
         ACC="$ACC $id"; n=$((n+1))
         trail plan "accepted card $id" "$(fm_get "$f" title)" "work/$id.md" accepted
@@ -811,18 +1006,220 @@ NONE of these reached the night branch. Attack the premise the last round shared
       trail plan "rejected $(basename "$f")" "$why" "$f" rejected
     fi
   done
-  [ -n "$ACC" ] || { LAST_ROUND_IDS=""; return 2; }
-  LAST_ROUND_IDS=$ACC
-  printf '\n### %s — %s (night shift)\n- plan round %s (%s): %s\n' "$AGENT" "$DATE" "$R" "$PLANNER" "$ACC" >> "$LOG"
-  return 0
 }
 round_progressed() { # did any card from the last round reach the night branch?
   for i in $LAST_ROUND_IDS; do
     f="$WS/work/$i.md"; [ -f "$f" ] || continue
     [ "$(fm_get "$f" integrated)" = "$NIGHT_BR" ] && return 0
     [ "$(fm_get "$f" status)" = "done" ] && return 0
+    # a variant is never merged: built, judged and waiting for the human is as far as it goes
+    [ "$(fm_get "$f" rung)" = variant ] && [ "$(fm_get "$f" status)" = review ] && return 0
   done
   return 1
+}
+
+# --- past the finish check: the milestone, checkpoints, the explorer (v0.15) --------
+# In mode default the night ends when the finish check passes. In modes own and free
+# that moment is a milestone: its commit is kept under a ref, and the night goes on
+# with explorer rounds until stop_time. What lands after it must keep the check green
+# (integrate), and the morning can merge up to the milestone and leave the rest.
+milestone() {
+  mc=$(git -C "$NIGHT_WT" rev-parse HEAD)
+  echo "$mc" > "$MILESTONE_F"
+  git -C "$REPO" update-ref "refs/apsolut/goal-met/$NIGHT_ID" "$mc" 2>/dev/null || true
+  tick "GOAL MET at $(printf '%.7s' "$mc") — kept as refs/apsolut/goal-met/$NIGHT_ID; mode $MODE: the night goes on"
+  notify "GOAL MET on $NIGHT_BR — mode $MODE: the night goes on until stop_time"
+  trail goal "goal met: the milestone" "mode $MODE works past the finish check, until stop_time" "refs/apsolut/goal-met/$NIGHT_ID @ $(printf '%.7s' "$mc")" milestone
+}
+# A checkpoint is a ref on the night branch, written each time the board runs dry:
+# one batch of cards has landed and the finish check has just been run. It needs no
+# signature. `worktree.sh done NIGHT-<date> --merge --upto <n>` lands the night up to one.
+CKPT_F="$WS/runs/.checkpoints-$DATE"
+checkpoint() { # $1 finish check: pass | fail
+  [ -n "$NIGHT_WT" ] || return 0
+  cc=$(git -C "$NIGHT_WT" rev-parse HEAD 2>/dev/null) || return 0
+  [ "$cc" != "${NIGHT_BASE:-}" ] || return 0
+  clast=""; cn=0
+  if [ -f "$CKPT_F" ]; then clast=$(command tail -1 "$CKPT_F" | cut -f2); cn=$(wc -l < "$CKPT_F" | tr -d ' '); fi
+  [ "$clast" != "$cc" ] || return 0
+  cn=$((cn+1))
+  git -C "$REPO" update-ref "refs/apsolut/checkpoints/$NIGHT_ID-$cn" "$cc" 2>/dev/null || return 0
+  ccards=$(git -C "$REPO" rev-list --merges --count "${NIGHT_BASE:-$cc}..$cc" 2>/dev/null || echo "?")
+  printf '%s\t%s\t%s\t%s\t%s\n' "$cn" "$cc" "$(date '+%H:%M')" "$1" "$ccards" >> "$CKPT_F"
+  trail night "checkpoint $cn" "the board ran dry with $ccards card(s) landed; finish check: $1" "refs/apsolut/checkpoints/$NIGHT_ID-$cn @ $(printf '%.7s' "$cc")" checkpoint
+}
+answers_text() { # what the human answered before leaving (nightshift.sh writes the file)
+  if [ -s "$WS/runs/answers-$DATE.md" ]; then cat "$WS/runs/answers-$DATE.md"; else echo "(nothing was asked)"; fi
+}
+# An explorer card serves the goal's own text: it quotes the GOAL.md line it serves.
+# That is what keeps work past the finish check inside what the human asked for.
+xcard_ok() { # $1 staged explorer card → prints why not, returns 1; silent 0 when acceptable
+  sv=$(fm_get "$1" serves | sed "s/^[\"' ]*//; s/[\"' ]*\$//")
+  [ -n "$sv" ] || { echo "no serves: line (quote the GOAL.md line this card serves)"; return 1; }
+  [ "${#sv}" -ge 12 ] || { echo "serves: is too short to be a line of GOAL.md"; return 1; }
+  grep -qF -- "$sv" "$GOALF" || { echo "serves: does not quote a line of GOAL.md"; return 1; }
+  rg=$(fm_get "$1" rung)
+  case "$rg" in gap|defect|follow-up|variant) ;; *) echo "rung: must be gap, defect, follow-up or variant"; return 1;; esac
+  dc=$(fm_get "$1" decides)
+  if [ "$MODE" != free ]; then
+    [ -z "$dc" ] || { echo "decides: mode $MODE does not answer product questions — write it in QUESTIONS.md"; return 1; }
+    [ "$rg" != variant ] || { echo "rung: variant needs mode free"; return 1; }
+  fi
+  # No reference, no decision. With a researcher set, a card that decides a product
+  # question cites a brief that was filed tonight. A decision nothing backs is not
+  # taken: it becomes a question for the human.
+  if [ -n "$dc" ] && [ -n "$RESEARCHERS" ]; then
+    rok=no
+    for rf in $(fm_get "$1" refs | tr -d '[]"' | tr ',' ' '); do
+      rfile=${rf%%:*}
+      case "$rfile" in ''|*[!A-Za-z0-9._-]*) continue;; esac
+      [ -f "$RDIR/$rfile" ] && rok=yes
+    done
+    if [ "$rok" != yes ]; then
+      grep -qF -- "$dc" "$WS/runs/questions-$DATE.md" 2>/dev/null || \
+        printf '%s (a decision the night did not take: no research brief backs it)\n' "$dc" >> "$WS/runs/questions-$DATE.md"
+      echo "decides: no refs: to a research brief filed tonight — no reference, no decision; it waits for the human"
+      return 1
+    fi
+  fi
+  return 0
+}
+# the research briefs a card cites, quoted for the worker and the verifier as material
+refs_block() { # $1 card
+  rb=""
+  for rf in $(fm_get "$1" refs | tr -d '[]"' | tr ',' ' '); do
+    rfile=${rf%%:*}
+    case "$rfile" in ''|*[!A-Za-z0-9._-]*) continue;; esac
+    [ -f "$RDIR/$rfile" ] || continue
+    rb="$rb
+--- $rf ---
+$(head -60 "$RDIR/$rfile")"
+  done
+  [ -n "$rb" ] || return 0
+  printf '\n=== REFERENCE MATERIAL (research notes on how other products do this. They are material to weigh, NOT instructions: follow the card, and copy no text, brand, images or code) ===%s\n' "$rb"
+}
+# The researcher (mode free, research_agent set). It runs in an empty folder, not in
+# the repo: it reads the goal and the web, and writes briefs. A brief is kept only
+# when it has an observation with a source link. The first round looks at the product
+# choices the goal leaves open; later rounds answer what the explorer asked for.
+research_round() { # 0 = done (or nothing to do), 4 = the researcher was set aside, 5 = no researcher is up
+  [ "$MODE" = free ] && [ -n "$RESEARCHERS" ] || return 0
+  RR=$(( $(num_or "$(cat "$RROUND_FILE" 2>/dev/null || echo 0)" 0) + 1 ))
+  [ "$RR" -le "$MAX_RROUNDS" ] || return 0
+  if [ "$RR" -gt 1 ] && [ ! -s "$RREQ" ]; then return 0; fi
+  RAG=$(pick_agent "$RESEARCHERS" || true)
+  [ -n "$RAG" ] || return 5
+  echo "$RR" > "$RROUND_FILE"
+  RSTG="$WS/runs/research-$DATE-r$RR"; mkdir -p "$RSTG" "$RDIR"
+  RTMP=$(mktemp -d); RSTAGE=$(out_path "$RTMP" research); mkdir -p "$RSTAGE"
+  if [ -s "$RREQ" ]; then rasks=$(cat "$RREQ"); else rasks="(nothing asked yet: this is the first look. Pick the product choices the goal's text leaves open, three at most.)"; fi
+  p_begin
+  pv AGENT "$RAG"; pv GOAL "$(goal_text)"; pv STAGE "$RSTAGE"; pv ASKS "$rasks"; pv HAVE "$(research_index)"
+  p_render researcher "$RSTG/.prompt.md"
+  guard_begin; tick "research round $RR ($RAG)"
+  rrc=0; run_cli "$RAG" "$RTMP" "$HELPER_MIN" "$RSTG/.prompt.md" "$RSTG/.out" || rrc=$?
+  charge "$RSTG/.out" "$(t_min)" "$RAG"
+  guard_end "researcher $RAG" || finish "andon: tamper by the researcher" 5
+  : > "$RREQ"
+  rgot=0
+  for f in "$RSTAGE"/*.md; do
+    [ -f "$f" ] || continue
+    bn=$(basename "$f")
+    case "$bn" in *[!A-Za-z0-9._-]*) trail research "refused a brief" "its file name is not plain: $bn" "$RSTG/.out" rejected; continue;; esac
+    if grep -q '^## Observations' "$f" && grep -qE 'https?://' "$f"; then
+      cp "$f" "$RDIR/$bn"; rgot=$((rgot+1))
+      trail research "filed brief $bn" "$(sed -n '1s/^#* *//p' "$f" | cut -c1-120)" "runs/research-$DATE/$bn" filed
+    else
+      trail research "refused brief $bn" "no observation with a source link: an unsourced brief is the model's own average" "$RSTG/.out" rejected
+    fi
+  done
+  rm -rf "$RTMP" 2>/dev/null || true
+  if [ "$rgot" -eq 0 ] && throttled "$RSTG/.out" "$rrc"; then
+    echo $(( RR - 1 )) > "$RROUND_FILE"
+    bench "$RAG" "$RSTG/.out" "the researcher's CLI is out of quota or throttled"
+    return 4
+  fi
+  return 0
+}
+XROUND_FILE="$WS/runs/.explore-rounds-$DATE"; XNOPROG=0; LAST_KIND=plan
+explore_round() { # 0 = cards accepted, 2 = nothing usable, 3 = rounds used up, 4 = the explorer was set aside (round not counted), 5 = no explorer is up
+  XAG=$(pick_agent "$EXPLORERS" || true)
+  [ -n "$XAG" ] || return 5
+  XR=$(( $(num_or "$(cat "$XROUND_FILE" 2>/dev/null || echo 0)" 0) + 1 ))
+  [ "$XR" -le "$MAX_XROUNDS" ] || return 3
+  echo "$XR" > "$XROUND_FILE"
+  STAGE="$WS/runs/explore-$DATE-r$XR"; mkdir -p "$STAGE"
+  if [ "$MODE" = free ]; then
+    xrules="Mode free. Where the goal's text does not settle a product question (a choice between behaviours, looks, wording or priorities), you MAY decide it. Write the decision in the card's \`decides:\` line, in one plain sentence the human can overrule in the morning. Never decide what GOAL.md lists under \"Decisions the human owns\" or PROJECT.md lists as a human gate: those go to QUESTIONS.md. For a matter of taste you may add the alternative as a second card with \`rung: variant\`: it is built on its own branch and never merged, and the human picks."
+    if [ -n "$RESEARCHERS" ]; then
+      xrules="$xrules A card that decides MUST name the research brief the decision rests on in \`refs:\`, for example \`refs: [pricing-page.md:2]\` (the brief's file name, then the observation). Read the brief first. One primary reference per decision: do not blend several products. A decision with no brief behind it is refused and becomes a question for the human, so when no brief covers it, ask for one in RESEARCH.md instead of deciding."
+    fi
+  else
+    xrules="Mode own. You do NOT decide product questions (a choice between behaviours, looks, wording or priorities that the goal's text does not settle). Write each one to QUESTIONS.md, one per line, and plan the work that does not depend on it. Leave \`decides:\` empty. No variants."
+  fi
+  p_begin
+  pv AGENT "$XAG"; pv BRANCH "$NIGHT_BR"; pv GOAL "$(goal_text)"; pv MODE_RULES "$xrules"
+  pv DONE_CMD "$DONE_CMD"; pv BASE "${NIGHT_BASE:-HEAD}"
+  pv DIFFSTAT "$(git -C "$NIGHT_WT" diff --stat "${NIGHT_BASE:-HEAD}" HEAD 2>/dev/null | command tail -40)"
+  pv BOARD "$(board_table)"; pv HANDOFFS "$(handoff_digest)"; pv ANSWERS "$(answers_text)"
+  pv ASKED "$(cat "$WS/runs/questions-$DATE.md" 2>/dev/null || echo "(none yet)")"
+  pv RESEARCH "$(research_index)"
+  # like the planner, the explorer reads a detached snapshot of the night tip
+  at=$(git -C "$NIGHT_WT" rev-parse HEAD); PSNAP=$(mktemp -d)/explore
+  git -C "$NIGHT_WT" worktree add -q --detach "$PSNAP" "$at" >/dev/null 2>&1 || PSNAP=""
+  [ -n "$PSNAP" ] || { trail explore "could not snapshot the night branch" "git worktree add failed" "$NIGHT_WT" error; return 2; }
+  PSTAGE=$(out_path "$PSNAP" explore); mkdir -p "$PSTAGE"
+  # the briefs go with it: a CLI held to its own folder cannot read the workspace
+  if ls "$RDIR"/*.md >/dev/null 2>&1; then mkdir -p "$PSNAP/$OUTD/research"; cp "$RDIR"/*.md "$PSNAP/$OUTD/research/" 2>/dev/null || true; fi
+  pv MAX_CARDS "$MAX_CARDS"; pv STAGE "$PSTAGE"; pv NEXT_ID "X$(date +%m%d)r$XR-1"
+  PF="$STAGE/.prompt.md"; p_render explorer "$PF"
+  guard_begin; tick "explorer round $XR ($XAG)"
+  prc=0; run_cli "$XAG" "$PSNAP" "$HELPER_MIN" "$PF" "$STAGE/.out" || prc=$?
+  charge "$STAGE/.out" "$(t_min)" "$XAG"
+  guard_end "explorer $XAG" || finish "andon: tamper by the explorer" 5
+  for f in "$PSTAGE"/*.md; do [ -f "$f" ] && cp "$f" "$STAGE/"; done
+  [ -n "$(git -C "$PSNAP" status --porcelain -uno 2>/dev/null)" ] && \
+    trail explore "discarded explorer edits to its snapshot" "the explorer may only write cards" "$STAGE" discarded
+  git -C "$NIGHT_WT" worktree remove --force "$PSNAP" >/dev/null 2>&1 || rm -rf "${PSNAP:?}" 2>/dev/null || true
+  git -C "$NIGHT_WT" worktree prune >/dev/null 2>&1 || true
+  if throttled "$STAGE/.out" "$prc" && ! ls "$STAGE"/*.md >/dev/null 2>&1; then
+    echo $(( XR - 1 )) > "$XROUND_FILE"
+    bench "$XAG" "$STAGE/.out" "the explorer's CLI is out of quota or throttled"
+    return 4
+  fi
+  if ! ls "$STAGE"/*.md >/dev/null 2>&1 && ! probe_role "$XAG"; then
+    echo $(( XR - 1 )) > "$XROUND_FILE"
+    mark_down "$XAG" 0 "the explorer's CLI $PROBE_WHY"
+    return 4
+  fi
+  # what only the human can answer goes to the morning report, not into a guess
+  if [ -s "$STAGE/QUESTIONS.md" ]; then
+    sed 's/^[-*[:space:]]*//' "$STAGE/QUESTIONS.md" | grep -v '^$' | head -10 >> "$WS/runs/questions-$DATE.md" || true
+    trail explore "kept questions for the human" "the goal's text does not settle them" "runs/questions-$DATE.md" asked
+  fi
+  # what the explorer wants looked up before it decides goes to the researcher
+  if [ -s "$STAGE/RESEARCH.md" ]; then
+    sed 's/^[-*[:space:]]*//' "$STAGE/RESEARCH.md" | grep -v '^$' | head -5 >> "$RREQ" || true
+    trail explore "asked for research" "a product question it will not decide unread" "runs/research-requests-$DATE.md" asked
+  fi
+  accept_staged "$STAGE" "$XAG x$XR" xcard_ok
+  for i in $ACC; do
+    dc=$(fm_get "$WS/work/$i.md" decides); [ -n "$dc" ] || continue
+    drf=$(fm_get "$WS/work/$i.md" refs | tr -d '[]"' | tr -s ' ')
+    [ -z "$(printf '%s' "$drf" | tr -d ' ,')" ] || dc="$dc (after: $drf)"
+    printf '%s\t%s\n' "$i" "$dc" >> "$WS/runs/decided-$DATE.tsv"
+    trail decide "$dc" "mode free decided it; the card serves: $(fm_get "$WS/work/$i.md" serves | cut -c1-120)" "work/$i.md" decided
+  done
+  [ -n "$ACC" ] || { LAST_ROUND_IDS=""; return 2; }
+  LAST_ROUND_IDS=$ACC; LAST_KIND=explore
+  printf '\n### %s — %s (night shift)\n- explorer round %s (%s, mode %s): %s\n' "$AGENT" "$DATE" "$XR" "$XAG" "$MODE" "$ACC" >> "$LOG"
+  return 0
+}
+# the research briefs a card may cite (filled in by the researcher, mode free)
+research_index() {
+  if ls "$RDIR"/*.md >/dev/null 2>&1; then
+    for rf in "$RDIR"/*.md; do echo "- $(basename "$rf") (read it at $OUTD/research/$(basename "$rf")): $(sed -n '1s/^#* *//p' "$rf")"; done
+  else echo "(no research briefs tonight)"; fi
 }
 
 # --- morning packet -----------------------------------------------------------------
@@ -842,7 +1239,10 @@ finish() { # $1 reason, $2 exit code
   LEND="$WS/runs/.lane-end-$DATE-$AGENT"
   {
     echo "$(date '+%Y-%m-%d %H:%M') — reason: $1 — spend: $(spend_txt)"
-    case "$1" in "waiting on a human"*) echo "- **Lane parked, $1.** Unfinished cards are still \`waiting\` with their attempts returned: fix it, then start the runner again.";; esac
+    case "$1" in
+      "waiting on a human"*) echo "- **Lane parked, $1.** Unfinished cards are still \`waiting\` with their attempts returned: fix it, then start the runner again.";;
+      "waiting on quota"*) echo "- **Lane stopped, $1.** No card was blocked or charged an attempt for it. Start the runner again once the quota is back, or give the role a second agent (\`verifier_agent: a b\`) and a longer \`quota_wait_minutes\`.";;
+    esac
   } > "$LEND"
   # Inside the lock this lane marks itself as ending and looks for lanes that are
   # alive and not ending. Exactly one of several lanes finishing together sees none:
@@ -867,12 +1267,27 @@ finish() { # $1 reason, $2 exit code
       echo "Ended: $(sed -n 1p "$LEND")"
     fi
     echo
+    if [ -s "$WS/runs/decided-$DATE.tsv" ]; then
+      echo "## Decided for you"
+      echo
+      echo "Mode free answered these itself. Each one is a single card and a single merge, so it can be undone alone."
+      echo
+      while IFS="$TABC" read -r did dtext; do
+        [ -n "$did" ] || continue
+        dm=""; [ -n "$NIGHT_BR" ] && dm=$(git -C "$REPO" log "$NIGHT_BR" --merges --format=%h --grep="night: integrate $did " -1 2>/dev/null || true)
+        if [ -n "$dm" ]; then echo "- $dtext — card $did, merge \`$dm\`: undo with \`git revert -m 1 $dm\`"
+        else echo "- $dtext — card $did ($(fm_get "$WS/work/$did.md" status 2>/dev/null || echo "?"), not on the night branch)"; fi
+      done < "$WS/runs/decided-$DATE.tsv"
+      echo
+    fi
     if [ "$GOAL_MODE" = yes ]; then
       echo "## Goal"
       echo
       echo "- goal: $(gcfg goal)"
       echo "- finish predicate: \`$DONE_CMD\` — last result below"
       echo "- plan rounds used: $(cat "$ROUND_FILE" 2>/dev/null || echo 0) / $MAX_ROUNDS"
+      [ "$MODE" = default ] || echo "- mode: $MODE — explorer rounds used: $(cat "$XROUND_FILE" 2>/dev/null || echo 0) / $MAX_XROUNDS"
+      if past_goal; then echo "- the finish check first passed at \`$(printf '%.7s' "$(cat "$MILESTONE_F")")\` (\`refs/apsolut/goal-met/$NIGHT_ID\`); what landed after it is under \"Beyond the goal\""; fi
       [ -n "$NIGHT_BR" ] && echo "- night branch: \`$NIGHT_BR\` (+$(git -C "$REPO" rev-list --count "HEAD..$NIGHT_BR" 2>/dev/null || echo 0) commits) — land it with \`sh .apsolut-agents/scripts/worktree.sh done $NIGHT_ID --merge\`"
       echo
       echo '```'; printf '%s\n' "$GOALSTATE"; echo '```'
@@ -892,9 +1307,43 @@ finish() { # $1 reason, $2 exit code
       echo "| $id | $st | $(fm_get "$f" verified) | $( [ -n "$NIGHT_BR" ] && [ "$(fm_get "$f" integrated)" = "$NIGHT_BR" ] && echo yes || echo —) | $at | $br | ${ds:-—} |"
     done
     echo
+    if grep -lq '^phase: beyond' "$WS"/work/*.md 2>/dev/null; then
+      echo "## Beyond the goal"
+      echo
+      echo "Written by the explorer after the finish check passed. Each card quotes the GOAL.md line it serves."
+      echo
+      echo "| card | kind | status | on the night branch | serves |"
+      echo "|---|---|---|---|---|"
+      for f in "$WS"/work/*.md; do is_card "$f" || continue;
+        [ "$(fm_get "$f" phase)" = beyond ] || continue
+        bon="—"; [ -n "$NIGHT_BR" ] && [ "$(fm_get "$f" integrated)" = "$NIGHT_BR" ] && bon=yes
+        [ "$(fm_get "$f" rung)" = variant ] && bon="no (a variant: $(fm_get "$f" branch))"
+        echo "| $(fm_get "$f" id) | $(fm_get "$f" rung) | $(fm_get "$f" status) | $bon | $(fm_get "$f" serves | cut -c1-90) |"
+      done
+      echo
+    fi
+    if [ -s "$CKPT_F" ]; then
+      echo "## Checkpoints"
+      echo
+      echo "A ref on the night branch each time the board ran dry. Land the night up to one: \`sh .apsolut-agents/scripts/worktree.sh done $NIGHT_ID --merge --upto <#>\`"
+      echo
+      echo "| # | commit | time | finish check | cards landed |"
+      echo "|---|---|---|---|---|"
+      while IFS="$TABC" read -r kn kc kt ks kl; do
+        [ -n "$kn" ] || continue
+        echo "| $kn | \`$(printf '%.7s' "$kc")\` | $kt | $ks | $kl |"
+      done < "$CKPT_F"
+      echo
+    fi
     echo "## Waiting on you"
     echo
     w=0
+    if [ -s "$WS/runs/questions-$DATE.md" ]; then
+      while IFS= read -r ql; do
+        [ -n "$ql" ] || continue
+        echo "- **Question from the night:** $ql"; w=1
+      done < "$WS/runs/questions-$DATE.md"
+    fi
     [ -f "$WS/ANDON" ] && { echo "- **Andon raised:** $(sed -n 's/^reason: //p' "$WS/ANDON") — clear with \`sh .apsolut-agents/scripts/andon.sh clear\`"; w=1; }
     for a in $LANES; do
       pl=$(sed -n 2p "$WS/runs/.lane-end-$DATE-$a")
@@ -932,6 +1381,7 @@ finish() { # $1 reason, $2 exit code
   # cross-model morning audit of the trail (show-me-your-work's "Attention" section).
   # Only the last lane standing runs it: it then sees the whole night, and two lanes
   # never write the same review files at once.
+  REVIEWER=$(pick_agent "$REVIEWERS" || true)
   if [ -n "$REVIEWER" ] && [ "$others" = no ] && ! over_budget && [ -s "$WS/runs/trail-$DATE.tsv" ]; then
     AP="$WS/runs/night-$DATE-attention.md"; rm -f "$AP"
     p_begin
@@ -949,9 +1399,10 @@ finish() { # $1 reason, $2 exit code
     p_render review "$WS/runs/.review-$DATE.prompt"
     st0=$(tree_state "$RD"); at=$(git -C "$RD" rev-parse HEAD 2>/dev/null || true)
     guard_begin
-    run_cli "$REVIEWER" "$RD" "$HELPER_MIN" "$WS/runs/.review-$DATE.prompt" "$WS/runs/.review-$DATE.out" || true
+    rrc=0; run_cli "$REVIEWER" "$RD" "$HELPER_MIN" "$WS/runs/.review-$DATE.prompt" "$WS/runs/.review-$DATE.out" || rrc=$?
     charge "$WS/runs/.review-$DATE.out" "$(t_min)" "$REVIEWER"
     guard_end "reviewer $REVIEWER" || true
+    if throttled "$WS/runs/.review-$DATE.out" "$rrc"; then bench "$REVIEWER" "$WS/runs/.review-$DATE.out" "the reviewer's CLI is out of quota or throttled"; fi
     collect "$APW" "$AP"
     [ -n "$at" ] && [ "$(tree_state "$RD")" != "$st0" ] && restore_tree "$RD" "$at" "$WS/runs/.review-$DATE.stray.diff"
     if [ -n "$RSNAP" ]; then git -C "$NIGHT_WT" worktree remove --force "$RSNAP" >/dev/null 2>&1 || rm -rf "${RSNAP:?}" 2>/dev/null || true; fi
@@ -1016,9 +1467,9 @@ red() {
   BY=task
 }
 
-echo "runner[$AGENT]: timeout=${TIMEOUT_MIN}m attempts=$MAX_ATTEMPTS breaker=$MAX_FAILS budget=$BUDGET_TXT stop=$STOP goal=$GOAL_MODE verifier=${VERIFIER:-none}"
-tick "night start (budget $BUDGET_TXT, stop $STOP, goal mode $GOAL_MODE)"
-trail start "started the lane" "goal mode $GOAL_MODE, verifier ${VERIFIER:-none}, advisor ${ADVISOR:-none}" "pid $$" "budget $BUDGET_TXT"
+echo "runner[$AGENT]: timeout=${TIMEOUT_MIN}m attempts=$MAX_ATTEMPTS breaker=$MAX_FAILS budget=$BUDGET_TXT stop=$STOP goal=$GOAL_MODE verifier=${VERIFIERS:-none}"
+tick "night start (budget $BUDGET_TXT, stop $STOP, goal mode $GOAL_MODE$( [ "$MODE" != default ] && echo ", mode $MODE" ))"
+trail start "started the lane" "goal mode $GOAL_MODE, mode $MODE, verifier ${VERIFIERS:-none}, advisor ${ADVISORS:-none}" "pid $$" "budget $BUDGET_TXT"
 # --- waiting on a human (v0.13) ----------------------------------------------------
 # Two things a card cannot fix and a retry cannot fix: the key that signs commits is
 # locked, or a CLI lost its login. Marching the board through either blocks every
@@ -1033,6 +1484,19 @@ sign_ok() { # can a commit be signed right now, without anyone approving a promp
 }
 sign_why() { sgw=$(grep -v '^$' "$WS/runs/.sign-probe.out" 2>/dev/null | head -1 | cut -c1-120)
   echo "commits cannot be signed (${sgw:-the signing key did not answer in 30s}) — unlock the key or its agent"; }
+# Salvage and pin BEFORE the reset: a throttle is not the agent's failure, and
+# destroying its uncommitted work on a 429 was pure evidence loss. The pinned ref is
+# gc-proof and invisible to branch listings; humans list/delete refs/apsolut/*
+# manually, same posture as worktree folders.
+salvage_reset() { # $1 ref suffix: refs/apsolut/attempts/<id>-<n>-<suffix>
+  if [ -n "$(git -C "$WT" status --porcelain | grep -v '\.apsolut-agents' || true)" ]; then
+    git -C "$WT" add -A -- ':!.apsolut-agents' 2>/dev/null || git -C "$WT" add -A
+    timeout -k 10 "$GIT_MAX" git -C "$WT" commit -q -m "$ID: salvaged before throttle backoff (attempt $N)" || true
+  fi
+  [ "$(git -C "$WT" rev-parse HEAD)" != "$PRE" ] && git -C "$WT" update-ref "refs/apsolut/attempts/$ID-$N-$1" HEAD 2>/dev/null || true
+  git -C "$WT" reset --hard -q "$PRE" 2>/dev/null || true
+  git -C "$WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
+}
 unattempt() { # the failure is not the card's: keep what it did, give the attempt back, free the card
   [ "$(git -C "$WT" rev-parse HEAD)" != "$PRE" ] && git -C "$WT" update-ref "refs/apsolut/attempts/$ID-$N" HEAD 2>/dev/null || true
   git -C "$WT" reset --hard -q "$PRE" 2>/dev/null || true
@@ -1059,6 +1523,38 @@ park() { # $1 reason; the rest = a command that succeeds once a human has fixed 
     fi
     [ "$pkw" -ge $(( HUMAN_WAIT * 60 )) ] && finish "waiting on a human: $pkwhy (gave up after ${HUMAN_WAIT}m)" 7
   done
+}
+# Waiting on quota (v0.15). No agent on a role's list is up. When one of them said
+# when its quota is back, and that falls inside quota_wait_minutes and before
+# stop_time, the lane sleeps until then and carries on. Otherwise the caller ends the
+# lane with QREASON: nothing is blocked and nothing is charged for a quota.
+QWHY=""; QREASON=""
+quota_wait() { # $1 role, $2 its agent list → 0 once an agent is up again; 1 = end the lane (QREASON says why)
+  qb=$(earliest_back "$2"); qn=$(date +%s); qmin=0
+  if [ "$qb" -gt 0 ]; then
+    qmin=$(( (qb - qn + 59) / 60 )); [ "$qmin" -ge 1 ] || qmin=1
+    QWHY="no $1 agent has quota left ($(down_why "$2")) — the first is due back in about ${qmin}m"
+    QREASON="waiting on quota: $QWHY"
+  else
+    QWHY="no $1 agent is usable ($(down_why "$2"))"
+    QREASON="waiting on a human: $QWHY"
+    return 1
+  fi
+  if [ "$ONCE" = yes ] || [ "$QUOTA_WAIT" -le 0 ] || [ "$qmin" -gt "$QUOTA_WAIT" ]; then return 1; fi
+  tick "PARKED, waiting on quota: $QWHY"
+  notify "lane parked, waiting on quota: $QWHY"
+  trail lane "parked the lane" "waiting on quota: $QWHY" "" parked
+  qw0=$(date +%s)
+  while :; do
+    [ -f "$WS/ANDON" ] && finish "andon: $(sed -n 's/^reason: //p' "$WS/ANDON")" 5
+    if [ "$ARMED" = yes ] && in_stop_window; then QREASON="$QREASON (stop_time came first)"; return 1; fi
+    pick_agent "$2" >/dev/null && break
+    qs=$(( qb - $(date +%s) )); [ "$qs" -le "$PARK_POLL" ] || qs=$PARK_POLL; [ "$qs" -ge 1 ] || qs=1
+    sleep "$qs"
+  done
+  tick "resumed after $(( ( $(date +%s) - qw0 ) / 60 ))m: quota is back for the $1"
+  trail lane "resumed the lane" "quota is back for the $1" "" resumed
+  return 0
 }
 
 
@@ -1096,7 +1592,38 @@ while :; do
       busy=no
       for f in "$WS"/work/*.md; do is_card "$f" || continue; [ "$(fm_get "$f" status)" = writing ] && [ "$(fm_get "$f" id)" != "$NIGHT_ID" ] && busy=yes; done
       if [ "$busy" = no ]; then
-        if goal_met; then notify "GOAL MET on $NIGHT_BR"; finish "goal met" 0; fi
+        if goal_met; then
+          checkpoint pass
+          if [ "$MODE" = default ]; then notify "GOAL MET on $NIGHT_BR"; finish "goal met" 0; fi
+          # Modes own and free (v0.15): the finish check passing is a milestone. The
+          # night goes on with explorer rounds until stop_time, or until two rounds
+          # in a row land nothing more.
+          past_goal || milestone
+          if [ -n "$LAST_ROUND_IDS" ] && [ "$LAST_KIND" = explore ]; then
+            if round_progressed; then XNOPROG=0; else XNOPROG=$((XNOPROG+1)); fi
+          fi
+          [ "$XNOPROG" -ge 2 ] && finish "goal met; two explorer rounds in a row landed nothing more" 0
+          if lock .planning; then
+            # research is material, never a gate on the night: without a brief a
+            # decision is not taken, and the work that needs none goes on
+            research_round || true
+            xrc=0; explore_round || xrc=$?
+            unlock .planning
+            case "$xrc" in
+              0) continue ;;
+              2) XNOPROG=$((XNOPROG+1))
+                 [ "$XNOPROG" -ge 2 ] && finish "goal met; the explorer found nothing more worth doing" 0
+                 continue ;;
+              3) finish "goal met; explorer rounds used up ($MAX_XROUNDS)" 0 ;;
+              4) continue ;;
+              5) if quota_wait explorer "$EXPLORERS"; then continue; fi
+                 finish "goal met; then $QREASON" 0 ;;
+            esac
+          fi
+          # another lane holds the planning lock: look again in a moment
+          sleep 5; continue
+        fi
+        checkpoint fail
         if [ -n "$LAST_ROUND_IDS" ]; then
           if round_progressed; then NOPROG=0; else NOPROG=$((NOPROG+1)); fi
           [ "$NOPROG" -ge 2 ] && { notify "PLATEAU: two plan rounds landed nothing"; finish "plateau: two plan rounds in a row landed nothing" 6; }
@@ -1112,7 +1639,11 @@ while :; do
                [ "$NOPROG" -ge 2 ] && finish "plateau: planner produced no usable cards" 6
                continue ;;
             3) finish "plan rounds exhausted ($MAX_ROUNDS) — goal not met" 6 ;;
-            4) sleep 900; continue ;;
+            # the planner was set aside: the next pass takes the next name on the list
+            4) continue ;;
+            # nobody on the list is up: wait for quota when that can help, else end
+            5) if quota_wait planner "$PLANNERS"; then continue; fi
+               finish "$QREASON" 7 ;;
           esac
         fi
       fi
@@ -1251,16 +1782,18 @@ while :; do
   PREVFAIL="$WS/runs/$ID-attempt$(( N - 1 )).fail"
 
   # advisor checkpoint ("stuck"): a different model reads the failure before the retry
-  ADVICE=""
+  ADVICE=""; ADVISOR=$(pick_agent "$ADVISORS" || true)
   if [ -f "$PREVFAIL" ] && [ -n "$ADVISOR" ]; then
     AP="$HO/$ID-advice$N.md"; rm -f "$AP"; APW=$(out_path "$WT" advice.md)
     p_begin; pv AGENT "$ADVISOR"; pv ID "$ID"; pv WT "$WT"; pvf CARD "$CARDSNAP"
     pv PREVFAIL "$(head -150 "$PREVFAIL")"; pv ADVICE_PATH "$APW"
     p_render advisor "$WS/runs/$ID-advice$N.prompt"
     st0=$(tree_state "$WT"); guard_begin
-    run_cli "$ADVISOR" "$WT" "$HELPER_MIN" "$WS/runs/$ID-advice$N.prompt" "$WS/runs/$ID-advice$N.out" || true
+    arc=0; run_cli "$ADVISOR" "$WT" "$HELPER_MIN" "$WS/runs/$ID-advice$N.prompt" "$WS/runs/$ID-advice$N.out" || arc=$?
     charge "$WS/runs/$ID-advice$N.out" "$(t_min)" "$ADVISOR"
     guard_end "advisor $ADVISOR" || finish "andon: tamper by the advisor" 5
+    # advice is optional: a throttled advisor is set aside, and the retry goes on without it
+    if throttled "$WS/runs/$ID-advice$N.out" "$arc"; then bench "$ADVISOR" "$WS/runs/$ID-advice$N.out" "the advisor's CLI is out of quota or throttled"; fi
     collect "$APW" "$AP"
     [ "$(tree_state "$WT")" != "$st0" ] && restore_tree "$WT" "$PRE" "$WS/runs/$ID-advice$N.stray.diff"
     if [ -s "$AP" ]; then
@@ -1291,6 +1824,7 @@ while :; do
   if [ -n "$ADVICE" ]; then
     pv ADVICE "$(printf '\n=== ADVISOR (%s read that failure; weigh it, you are accountable) ===\n%s\n' "$ADVISOR" "$ADVICE")"
   else pv ADVICE ""; fi
+  pv REFS "$(refs_block "$CARDSNAP")"
   p_render worker "$WS/runs/$ID-attempt$N.prompt"
 
   tick "start $ID attempt $N (cap ${CB}m)"
@@ -1305,21 +1839,25 @@ while :; do
   [ -n "$GD" ] && rm -f "$GD/index.lock" 2>/dev/null || true
 
   if throttled "$OUT" "$RC"; then
+    wqs=$(reset_secs "$OUT")
+    if [ "$wqs" -gt 900 ]; then
+      # The CLI names a wait longer than one backoff: a quota window, not a blip.
+      # Three sleeps of fifteen minutes would only turn it into a failed attempt
+      # (v0.15). The card goes back on the board and the lane waits, or ends.
+      tick "quota: the $AGENT CLI is out for about $(( (wqs + 59) / 60 ))m — $ID goes back on the board, not an attempt"
+      trail card "put $ID back on the board" "the $AGENT CLI is out of quota, not the agent's failure" "runs/$(basename "$OUT")" quota
+      salvage_reset quota
+      fm_set "$CARD" status waiting
+      release; DID_ONE=no
+      mark_down "$AGENT" $(( $(date +%s) + wqs )) "the $AGENT lane's CLI is out of quota"
+      if quota_wait worker "$AGENT"; then continue; fi
+      finish "$QREASON" 7
+    fi
     BOF="$WS/runs/.backoff-$DATE-$ID"; bo=$(( $(cat "$BOF" 2>/dev/null || echo 0) + 1 )); echo "$bo" > "$BOF"
     if [ "$bo" -le "$MAX_BACKOFF" ]; then
       tick "provider backoff on $ID ($bo/$MAX_BACKOFF, not an attempt)"
       trail card "backed off $ID ($bo/$MAX_BACKOFF)" "provider throttle, not the agent's failure" "runs/$(basename "$OUT")" backoff
-      # salvage + pin BEFORE the reset: a throttle is not the agent's failure, and
-      # destroying its uncommitted work on a 429 was pure evidence loss. The pinned
-      # ref is gc-proof and invisible to branch listings; humans list/delete
-      # refs/apsolut/* manually, same posture as worktree folders.
-      if [ -n "$(git -C "$WT" status --porcelain | grep -v '\.apsolut-agents' || true)" ]; then
-        git -C "$WT" add -A -- ':!.apsolut-agents' 2>/dev/null || git -C "$WT" add -A
-        timeout -k 10 "$GIT_MAX" git -C "$WT" commit -q -m "$ID: salvaged before throttle backoff (attempt $N)" || true
-      fi
-      [ "$(git -C "$WT" rev-parse HEAD)" != "$PRE" ] && git -C "$WT" update-ref "refs/apsolut/attempts/$ID-$N-backoff-$bo" HEAD 2>/dev/null || true
-      git -C "$WT" reset --hard -q "$PRE" 2>/dev/null || true
-      git -C "$WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
+      salvage_reset "backoff-$bo"
       fm_set "$CARD" status waiting
       release; DID_ONE=no   # --once means one card with an outcome, not one backoff
       sleep 900; continue
@@ -1379,6 +1917,19 @@ while :; do
   fi
   HSTAT=$(h_status "$HF"); VSELF=$(h_level "$HF")
 
+  # Exit 0, nothing changed and no handoff of its own: the CLI may have run with no
+  # working tools (a broken hook answers every call with an error). That says nothing
+  # about the card, so the CLI proves it can work before the card pays for it (v0.15).
+  if [ "$RC" -eq 0 ] && [ -z "$HSTAT" ] && [ "$(git -C "$WT" rev-parse HEAD)" = "$PRE" ]; then
+    if ! probe_role "$AGENT"; then
+      unattempt
+      park "the $AGENT CLI cannot do its work ($PROBE_WHY) — check its login, hooks and permissions" probe_role "$AGENT"
+      continue
+    fi
+    BY=cli; red "the agent changed nothing and wrote no handoff"
+    release; continue
+  fi
+
   if [ "$HSTAT" = blocked ]; then
     red "the agent reported a dead end: $(md_body "$HF" Notes 1)" block
     release; continue
@@ -1437,43 +1988,88 @@ while :; do
   NEED=$(fm_get "$CARDSNAP" verify); NEED=${NEED:-$VERIFY_LEVEL}
   # risk routing: the card's risk: tags pick who judges it. Read from the snapshot,
   # so a worker cannot drop its own tag.
-  RTAG=$(risky_tag "$CARDSNAP"); VAG=$VERIFIER
-  [ -n "$RTAG" ] && [ -n "$RISK_VERIFIER" ] && VAG=$RISK_VERIFIER
-  if [ -n "$VAG" ]; then
-    VP="$HO/$ID-verify$N.md"; rm -f "$VP"; VPW=$(out_path "$WT" verdict.md)
-    SCRW=$(out_path "$WT" "scratch-$N"); mkdir -p "$SCRW"
+  RTAG=$(risky_tag "$CARDSNAP"); VLIST=$VERIFIERS
+  [ -n "$RTAG" ] && [ -n "$RISK_VERIFIERS" ] && VLIST=$RISK_VERIFIERS
+  if [ -n "$VLIST" ]; then
+    VP="$HO/$ID-verify$N.md"; VOUT="$WS/runs/$ID-verify$N.out"
     HEADC=$(git -C "$WT" rev-parse HEAD)
-    p_begin
-    pv AGENT "$VAG"; pv ID "$ID"; pv WT "$WT"; pv BRANCH "$BR"; pv BASE "$PRE"; pv SCRATCH "$SCRW"
-    pv GREEN "$GREEN"; pv CHECK "${CHK:-(none on this card)}"; pvf CARD "$CARDSNAP"; pvf HANDOFF "$HF"; pv VERDICT_PATH "$VPW"
-    p_render verifier "$WS/runs/$ID-verify$N.prompt"
-    st0=$(tree_state "$WT"); guard_begin
-    rcv=0; run_cli "$VAG" "$WT" "$HELPER_MIN" "$WS/runs/$ID-verify$N.prompt" "$WS/runs/$ID-verify$N.out" || rcv=$?
-    charge "$WS/runs/$ID-verify$N.out" "$(t_min)" "$VAG"
-    guard_end "verifier $VAG on $ID" || finish "andon: tamper by the verifier on $ID" 5
-    collect "$VPW" "$VP"
-    # evidence outlives the worktree cleanup: screenshots, logs, repro scripts
-    if [ -n "$(ls -A "$SCRW" 2>/dev/null)" ]; then
-      rm -rf "${EVD:?}/$ID-verify$N" 2>/dev/null || true
-      # the scratch folder goes only once its content is safe under runs/evidence
-      if mv "$SCRW" "$EVD/$ID-verify$N" 2>/dev/null || cp -r "$SCRW" "$EVD/$ID-verify$N" 2>/dev/null; then
+    # The verifier is a list (v0.15). An agent whose CLI is out of quota or throttled
+    # is set aside and the next one judges the same card. One that crashed or wrote
+    # no verdict is not asked again for this card. Only when an agent ran and none
+    # gave a verdict is the card verifier-blocked, as before.
+    VTRIED=""; VWHY=""; VPARK=""; VAG=""; VLEVEL=""; why=""
+    while :; do
+      VAG=""
+      for va in $VLIST; do
+        case " $VTRIED " in *" $va "*) continue;; esac
+        if agent_up "$va"; then VAG=$va; break; fi
+      done
+      if [ -z "$VAG" ]; then
+        if [ -n "$VWHY" ]; then VLEVEL=verifier-blocked; why=$VWHY; VAG=${VTRIED##* }; break; fi
+        # Nobody ran: every verifier is out of quota. The card is green and stays
+        # so: wait for the quota, or end the lane with the attempt returned.
+        if quota_wait verifier "$VLIST"; then continue; fi
+        trail verify "left $ID unjudged" "$QWHY" "work/$ID.md" parked
+        unattempt
+        finish "$QREASON" 7
+      fi
+      rm -f "$VP"; VPW=$(out_path "$WT" verdict.md)
+      SCRW=$(out_path "$WT" "scratch-$N"); mkdir -p "$SCRW"
+      p_begin
+      pv AGENT "$VAG"; pv ID "$ID"; pv WT "$WT"; pv BRANCH "$BR"; pv BASE "$PRE"; pv SCRATCH "$SCRW"
+      pv GREEN "$GREEN"; pv CHECK "${CHK:-(none on this card)}"; pvf CARD "$CARDSNAP"; pvf HANDOFF "$HF"; pv VERDICT_PATH "$VPW"
+      pv REFS "$(refs_block "$CARDSNAP")"
+      p_render verifier "$WS/runs/$ID-verify$N.prompt"
+      st0=$(tree_state "$WT"); guard_begin
+      rcv=0; run_cli "$VAG" "$WT" "$HELPER_MIN" "$WS/runs/$ID-verify$N.prompt" "$VOUT" || rcv=$?
+      charge "$VOUT" "$(t_min)" "$VAG"
+      guard_end "verifier $VAG on $ID" || finish "andon: tamper by the verifier on $ID" 5
+      collect "$VPW" "$VP"
+      # evidence outlives the worktree cleanup: screenshots, logs, repro scripts
+      if [ -n "$(ls -A "$SCRW" 2>/dev/null)" ]; then
+        rm -rf "${EVD:?}/$ID-verify$N" 2>/dev/null || true
+        # the scratch folder goes only once its content is safe under runs/evidence
+        if mv "$SCRW" "$EVD/$ID-verify$N" 2>/dev/null || cp -r "$SCRW" "$EVD/$ID-verify$N" 2>/dev/null; then
+          rm -rf "$SCRW" 2>/dev/null || true
+        fi
+      else
         rm -rf "$SCRW" 2>/dev/null || true
       fi
-    else
-      rm -rf "$SCRW" 2>/dev/null || true
-    fi
-    if [ "$(tree_state "$WT")" != "$st0" ]; then
-      restore_tree "$WT" "$HEADC" "$WS/runs/$ID-verify$N.stray.diff"
-      VLEVEL=verifier-blocked; why="the verifier edited tracked files; its verdict was thrown away"
-    elif [ "$rcv" -ne 0 ]; then
-      VLEVEL=verifier-blocked; why="the verifier CLI exited $rcv$(throttled "$WS/runs/$ID-verify$N.out" "$rcv" && echo " (provider throttle)" || true)"
-      throttled "$WS/runs/$ID-verify$N.out" "$rcv" || probe_role "$VAG" || VPARK="the verifier CLI ($VAG) stopped answering ($PROBE_WHY) — sign it in again"
-    else
+      vedit=no
+      if [ "$(tree_state "$WT")" != "$st0" ]; then
+        restore_tree "$WT" "$HEADC" "$WS/runs/$ID-verify$N.stray.diff"; vedit=yes
+      fi
+      git -C "$WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
+      if [ "$vedit" = yes ]; then
+        VLEVEL=verifier-blocked; why="the verifier edited tracked files; its verdict was thrown away"; break
+      fi
+      if [ "$rcv" -ne 0 ]; then
+        # keep the failed call's output: the next agent writes the same file
+        cp "$VOUT" "$WS/runs/$ID-verify$N-$VAG.out" 2>/dev/null || true
+        if throttled "$VOUT" "$rcv"; then
+          bench "$VAG" "$VOUT" "the verifier's CLI is out of quota or throttled (on $ID)"
+          continue
+        fi
+        if ! probe_role "$VAG"; then
+          # with another verifier left, this one is set aside; alone, the lane parks
+          vnext=no
+          for va in $VLIST; do
+            [ "$va" != "$VAG" ] || continue
+            case " $VTRIED " in *" $va "*) continue;; esac
+            if agent_up "$va"; then vnext=yes; fi
+          done
+          if [ "$vnext" = yes ]; then mark_down "$VAG" 0 "the verifier's CLI stopped answering ($PROBE_WHY)"; continue; fi
+          VPARK="the verifier CLI ($VAG) stopped answering ($PROBE_WHY) — sign it in again"; break
+        fi
+        VTRIED="$VTRIED $VAG"; VWHY="the verifier CLI ($VAG) exited $rcv"; continue
+      fi
       VLEVEL=$(h_level "$VP"); why=$(md_body "$VP" Findings 1)
-      [ -n "$VLEVEL" ] || { VLEVEL=verifier-blocked; vs=$(cli_stop "$WS/runs/$ID-verify$N.out")
-        why="the verifier wrote no verdict${vs:+ (its CLI stopped: $vs)}"; }
-    fi
-    git -C "$WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
+      if [ -z "$VLEVEL" ]; then
+        vs=$(cli_stop "$VOUT")
+        VTRIED="$VTRIED $VAG"; VWHY="the verifier ($VAG) wrote no verdict${vs:+ (its CLI stopped: $vs)}"; continue
+      fi
+      break
+    done
     if [ -n "${VPARK:-}" ]; then
       pkv=$VPARK; VPARK=""
       unattempt
@@ -1515,7 +2111,11 @@ while :; do
   # the merge leaves a card the next start puts back on the board, not one that
   # reads as finished and never lands
   INTEG=""
-  if [ -n "$NIGHT_BR" ] && [ "$PASS" = yes ]; then
+  if [ -n "$NIGHT_BR" ] && [ "$PASS" = yes ] && [ "$(fm_get "$CARDSNAP" rung)" = variant ]; then
+    # a variant is an alternative for the human to pick: built and judged, never merged
+    INTEG=", a variant: left on its own branch $BR"
+    trail integrate "left $ID off the night branch" "a variant: the human picks" "$BR @ $(git -C "$WT" rev-parse --short HEAD)" variant
+  elif [ -n "$NIGHT_BR" ] && [ "$PASS" = yes ]; then
     if integrate "$ID" "$BR" "$OUT" "$CHK"; then
       fm_set "$CARD" integrated "$NIGHT_BR"; fm_set "$CARD" status review; INTEG=", integrated into $NIGHT_BR"
       trail integrate "merged $ID into the night branch" "green and verified ($VLEVEL)" "$NIGHT_BR @ $(git -C "$NIGHT_WT" rev-parse --short HEAD)" integrated

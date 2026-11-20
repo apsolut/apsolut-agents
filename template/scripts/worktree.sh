@@ -3,7 +3,10 @@
 # SPDX-License-Identifier: MIT — (c) 2026 Aleksandar Perisic (apsolut) — https://github.com/apsolut/apsolut-agents
 # worktree.sh spawn <agent> <task-id> [--base <ref>] — isolated checkout + branch for an agent
 # worktree.sh review [task-id] — read-only morning packet (never deletes)
-# worktree.sh done  <task-id> [--merge|--jar|--reject <reason>] — human cleanup
+# worktree.sh done  <task-id> [--merge [--upto <n|goal|ref>]|--jar|--reject <reason>] — human cleanup
+#   --merge --upto lands a night up to a checkpoint (its number), the milestone where the
+#   finish check first passed (goal), or any commit on the branch. The branch and its
+#   worktree are kept: what came after is still there to review (v0.15).
 # worktree.sh list — worktree table
 # See WORKTREES.md. Run from the primary worktree (spawn/done/review refuse elsewhere).
 # Agents never call done. Plain done refuses a dirty tree. --jar and --reject are
@@ -12,7 +15,7 @@ set -eu
 
 usage() {
   echo "usage: worktree.sh spawn <agent> <task-id> [--base <ref>] | review [task-id] | list" >&2
-  echo "       worktree.sh done <task-id> [--merge] [--jar] [--reject <reason>]" >&2
+  echo "       worktree.sh done <task-id> [--merge [--upto <n|goal|ref>]] [--jar] [--reject <reason>]" >&2
   exit 2
 }
 [ $# -ge 1 ] || usage
@@ -295,7 +298,8 @@ prove_merge() {
     exit 1
   fi
   PSHA=$(git -C "$REPO" rev-parse HEAD)
-  ASHA=$(git -C "$WT" rev-parse HEAD)
+  # --upto lands the branch up to one of its commits; without it, the whole branch
+  ASHA=${UPSHA:-$(git -C "$WT" rev-parse HEAD)}
   PBR=$(git -C "$REPO" rev-parse --abbrev-ref HEAD)
   if [ "$PBR" = "HEAD" ]; then
     echo "error: primary checkout is detached — check out a branch before --merge" >&2
@@ -306,7 +310,7 @@ prove_merge() {
     restore_agent_branch || true
     exit 1
   fi
-  if ! git -C "$WT" merge --no-ff "$ASHA" -m "merge $BRANCH ($ID)"; then
+  if ! git -C "$WT" merge --no-ff "$ASHA" -m "merge $BRANCH ($ID)${UPTO:+ up to $UPTO}"; then
     echo "error: merging $BRANCH into the primary tree conflicted inside the agent worktree — primary was not moved" >&2
     restore_agent_branch || true
     exit 1
@@ -468,10 +472,15 @@ review)
 done)
   [ $# -ge 1 ] || usage
   ID=$1; shift
-  MERGE=no; JAR=no; REJECT=""
+  MERGE=no; JAR=no; REJECT=""; UPTO=""; UPSHA=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --merge) MERGE=yes ;;
+      --upto)
+        shift
+        [ $# -ge 1 ] || { echo "error: --upto needs a checkpoint number, 'goal' or a commit" >&2; exit 1; }
+        UPTO=$1
+        ;;
       --jar) JAR=yes ;;
       --reject)
         shift
@@ -486,6 +495,10 @@ done)
     echo "error: --merge and --reject cannot be combined" >&2
     exit 1
   fi
+  if [ -n "$UPTO" ] && { [ "$MERGE" != yes ] || [ "$JAR" = yes ]; }; then
+    echo "error: --upto goes with --merge only" >&2
+    exit 1
+  fi
   if [ -n "$REJECT" ]; then
     case "$REJECT" in
       *[![:space:]]*) ;;
@@ -498,6 +511,17 @@ done)
   BRANCH=$(fm_get "$WORK" branch)
   WT=$(fm_get "$WORK" worktree)
   [ -n "$BRANCH" ] && [ "$BRANCH" != "null" ] || { echo "error: work/$ID.md has no branch set" >&2; exit 1; }
+  if [ -n "$UPTO" ]; then
+    case "$UPTO" in
+      goal) UREF="refs/apsolut/goal-met/$ID" ;;
+      *[!0-9]*) UREF=$UPTO ;;
+      *) UREF="refs/apsolut/checkpoints/$ID-$UPTO" ;;
+    esac
+    UPSHA=$(git -C "$REPO" rev-parse -q --verify "$UREF^{commit}" 2>/dev/null) || {
+      echo "error: --upto $UPTO: no such checkpoint or commit ($UREF)" >&2; exit 1; }
+    git -C "$REPO" merge-base --is-ancestor "$UPSHA" "$BRANCH" 2>/dev/null || {
+      echo "error: --upto $UPTO: $(git -C "$REPO" rev-parse --short "$UPSHA") is not on $BRANCH" >&2; exit 1; }
+  fi
 
   DIRTY=0
   if [ -n "$WT" ] && [ "$WT" != "null" ] && [ -d "$WT" ]; then
@@ -526,6 +550,17 @@ done)
       exit 1
     fi
     prove_merge
+    if [ -n "$UPTO" ]; then
+      # part of the branch has landed. The rest stays where it is, for review: the
+      # worktree goes back on its branch, and the card is not closed.
+      restore_agent_branch || true
+      record_verdict merged-upto "up to $UPTO" "$HASH"
+      printf '\n### worktree.sh — %s\n- MERGED-UPTO: %s up to %s → %s (%s) [branch and worktree kept]\n' "$TODAY" "$BRANCH" "$UPTO" \
+        "$(git -C "$REPO" rev-parse --abbrev-ref HEAD)" "$HASH" >> "$LOG"
+      echo "kept branch and worktree: $BRANCH still holds what came after $UPTO"
+      sh "$WS/scripts/status.sh"
+      exit 0
+    fi
   fi
 
   if [ -n "$WT" ] && [ "$WT" != "null" ] && [ -d "$WT" ]; then

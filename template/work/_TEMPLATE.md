@@ -22,6 +22,10 @@ branch: null             # agent/<agent>/<id> — set by worktree.sh spawn
 worktree: null           # ../<repo>-wt-<agent>-<id> — set by worktree.sh spawn
 budget: null             # minutes — Night Shift per-card timeout override (default in HEARTBEAT.md)
 commit: null             # set to the hash when done
+# Written by the explorer on cards past the finish check (night modes own and free):
+#   rung: gap | defect | follow-up | variant     serves: "<the GOAL.md line it serves>"
+#   decides: <a product decision, mode free>     refs: [<research brief>.md:<n>]
+#   phase: beyond    (set by the runner, not by the card's author)
 updated: <date>
 ---
 

@@ -14,6 +14,9 @@ prompt.
 | `advisor.md` | diagnoses a failed attempt, read-only | in the card's worktree, before a retry | `runs/handoffs/<id>-advice<n>.md` |
 | `planner.md` | writes the next cards toward `GOAL.md`, each with a `check:` and honest `risk:` tags | in the night worktree, when the board is dry and the predicate is red | `runs/plan-<date>-r<n>/<id>.md` or `STUCK.md` |
 | `review.md` | morning audit of the trail, read-only | at night end | `runs/night-<date>-attention.md` |
+| `explorer.md` | writes the cards past the finish check (night modes `own` and `free`). Each card quotes the `GOAL.md` line it serves | in a snapshot of the night branch, when the board is dry and the predicate is green | `runs/explore-<date>-r<n>/<id>.md`, `QUESTIONS.md`, `RESEARCH.md` |
+| `researcher.md` | looks at how the products under `GOAL.md` "References" do a thing, with links (mode `free`, `research_agent`) | in an empty folder, before an explorer round | `runs/research-<date>/<slug>.md` |
+| `questions.md` | names up to three product questions it would otherwise guess at, each with its own pick | in a snapshot of HEAD, when `nightshift.sh` asks before the night | printed for `nightshift.sh`; answers go to `runs/answers-<date>.md` |
 
 Roles write their output inside their cwd, under `.apsolut-out/` (git-excluded),
 because a CLI sandboxed to its worktree cannot write anywhere else. The runner

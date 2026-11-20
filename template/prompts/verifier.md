@@ -18,6 +18,7 @@ Your cwd is the worktree {{WT}} on branch {{BRANCH}}, at the commit the author h
 4. Audit the diff the way a strict reviewer would. Look for bugs the change introduces, behaviour it breaks elsewhere (trace callers), security problems, symptom patches standing in for a root-cause fix, weakened or skipped tests, and scope creep beyond the card. Report only problems in code this change ADDED or MODIFIED. Do not report problems in old code the change leaves alone.
 5. Block only for a problem you can show: a failing run, a wrong value, or a line the diff made wrong. Taste and nits go under Notes.
 
+{{REFS}}
 === THE CARD ===
 {{CARD}}
 

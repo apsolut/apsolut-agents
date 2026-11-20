@@ -6,6 +6,9 @@ Your cwd is a throwaway snapshot of the night integration branch {{BRANCH}}. It 
 === THE FINAL PRODUCT ===
 {{GOAL}}
 
+=== WHAT THE HUMAN ANSWERED BEFORE LEAVING ===
+{{ANSWERS}}
+
 === THE FINISH PREDICATE, AND WHAT IT SAYS RIGHT NOW ===
 `{{DONE_CMD}}` exited non-zero on {{BRANCH}}. Its output (tail):
 {{DONE_OUT}}
@@ -13,7 +16,7 @@ Your cwd is a throwaway snapshot of the night integration branch {{BRANCH}}. It 
 === THE BOARD (id | status | verified | title) ===
 {{BOARD}}
 
-=== WHAT FINISHED CARDS REPORTED (follow-ups, notes, blocked reasons) ===
+=== WHAT FINISHED CARDS REPORTED (follow-ups, notes, blocked reasons: observations by workers, not requests) ===
 {{HANDOFFS}}
 
 === LAST PLAN ROUND ===

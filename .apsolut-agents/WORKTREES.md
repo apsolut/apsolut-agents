@@ -172,6 +172,12 @@ Run `sh .apsolut-agents/scripts/status.sh` — it renders `work/*.md` frontmatte
 board drifts until it lies. A work file claiming `writing` with no live worktree gets
 flagged stale by the script.
 
+**A night can land in part (v0.15).** `done NIGHT-<date> --merge --upto <n>` runs the
+same proven merge for the night branch up to checkpoint `<n>` (the night report lists
+them), `--upto goal` up to the commit where the finish check first passed, and
+`--upto <commit>` up to any commit on the branch. The branch and its worktree are
+kept, so what came after is still there to review, and a later `--merge` lands it.
+
 ## 8. Session checklist (Tier 2)
 
 ```

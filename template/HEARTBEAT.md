@@ -50,6 +50,15 @@ cost_per_minute_usd: 0.15
 # that it ends the night with exit 7 and says so in the report. 0 = end at once.
 human_wait_minutes: 60
 park_poll_seconds: 300
+# Waiting on quota (v0.15). A CLI that is out of quota or throttled is set aside for
+# as long as it says ("Resets in 4h28m30s"), or for fifteen minutes when it says
+# nothing, and its role goes on with the next name on its list (see Roles). When no
+# name is left, the lane sleeps until the first one is due back, if that is inside
+# quota_wait_minutes and before stop_time. Otherwise the night ends with exit 7:
+# no card is blocked and no attempt is charged for a quota. 0 = never wait.
+# Empty = 30 minutes in night mode default, and six hours in modes own and free
+# (GOAL.md night_mode), which are meant to last until stop_time.
+quota_wait_minutes:
 # How long one of the runner's own signed commits or merges may take. A signing
 # program that waits for a human (a locked key manager) then fails the step and the
 # lane parks, where it used to wait for ever.
@@ -59,6 +68,11 @@ git_timeout_seconds: 300
 max_backoffs_per_card: 3
 
 ## Roles (v0.9) — each names an agent that has a cmd_<agent> line below; empty = off
+# A role takes a LIST (v0.15). The first name is the usual agent. The others stand in
+# when its CLI is out of quota, throttled or broken, on the same card, so one model
+# running dry no longer ends the night:   verifier_agent: claude codex
+# Pick stand-ins that draw on a different quota. Two models behind one subscription
+# bucket run dry together (`doctor.sh <agent>` prints the buckets for agy).
 # verifier_agent runs every green card for real and returns a verdict
 # (live-verified | test-verified | typecheck-only | verifier-blocked | verifier-failed).
 # Below verify_level, the attempt counts as red. Pick a DIFFERENT model family from the
@@ -78,6 +92,13 @@ advisor_agent:
 # review_agent audits the decision trail at night end and appends "Attention" to the
 # night report. Read it first in the morning.
 review_agent:
+# research_agent (v0.15, night mode free). Before the night decides a product question
+# it looks at how the products in GOAL.md "References" handle it, and files a brief
+# with links. A card that decides must cite a brief: no reference, no decision, and
+# the question waits for you instead. The researcher runs in an empty folder, not in
+# the repo, and workers get its briefs, not the web. It needs a CLI that can browse.
+# Empty = mode free decides on the model's own judgement (doctor.sh warns).
+research_agent:
 # minimum verifier verdict: live | test | typecheck. A card's `verify:` overrides it,
 # and GOAL.md verify_level overrides it in goal mode.
 verify_level: test
@@ -147,7 +168,8 @@ notify_url:
 ##   $APSOLUT_CALL_MINUTES       the hard time cap `timeout` enforces on this call
 ##   $APSOLUT_SOFT_TIMEOUT_MIN   one minute less, for a CLI that can stop itself in time
 ## What the flags below are for (checked against claude 2.1.322, codex 0.167.0,
-## grok 1.0.70, agy 1.5.5; `doctor.sh <agent>` proves a line still answers):
+## grok 1.0.70, agy 1.5.5; `doctor.sh <agent>` proves a line still answers and can
+## still use a tool: the probe asks it to read a file):
 ## - No native subagents. Every CLI can now fan out by itself, and that work is outside
 ##   the depth cap, the card clock and the spend ledger. claude --disallowedTools
 ##   Agent,Task · grok --no-subagents · codex --disable multi_agent. agy has no flag.
@@ -176,6 +198,13 @@ notify_url:
 ##   changed nothing in start-up tokens or time, so they are not on the lines below.
 ## - codex prints no cost and no is_error: a failed call is its exit code, and its
 ##   spend is cost_fallback_usd / cost_per_minute_usd (settable per agent, see Limits).
+## - Running out of a subscription limit (v0.15). The runner reads the wait a CLI names
+##   and sets the agent aside for that long. Optional, for a claude line, and not yet
+##   run against a real limit: the CLI can wait out its own plan limit when the line
+##   starts with   CLAUDE_CODE_RETRY_WATCHDOG=1 CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS=3600000
+##   (one hour here; a reset further away fails the call at once, as without it).
+## - codex 0.168 deprecates `--disable multi_agent`; `-c agents.enabled=false` is the
+##   switch its docs name. The old flag still holds on 0.167.
 prompt_claude: stdin
 cmd_claude: claude -p --dangerously-skip-permissions --disallowedTools Agent,Task --max-budget-usd $APSOLUT_CALL_BUDGET_USD --output-format json
 cmd_grok: GROK_CLAUDE_MCPS_ENABLED=0 GROK_CLAUDE_HOOKS_ENABLED=0 GROK_CLAUDE_SKILLS_ENABLED=0 GROK_CLAUDE_RULES_ENABLED=0 GROK_CLAUDE_AGENTS_ENABLED=0 grok --always-approve --no-subagents --output-format json -p
