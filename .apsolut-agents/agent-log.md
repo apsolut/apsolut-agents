@@ -377,3 +377,15 @@ v0.14.0 plus the status.sh fix: 20 tracked files changed in the working tree on 
 
 ### claude — 2026-11-13 — PUSHED
 v0.14.0 shipped to main
+
+### claude — 2026-11-20 — v0.15.0-edge: the long night (branch edge, local, not pushed)
+- The human asked what could be learned from Google's "Agent Distraction" post and the Claude Projects docs, then pointed at the 2026-11-14 night in another project: the task needed about 1 h 30 min and five more hours were lost. Read from that night's trail and log: workers 1 h 43 min for ten cards, verifier 1 h 45 min, and about five of nine hours with no lane running. The verifier's model ran out of quota on the first card ("Resets in 4h28m30s"), and the first start had ended after 8 minutes on a hook that broke every tool call.
+- The human's calls (D-009): a goal plus Night Shift means the whole night; three modes asked at the start (default, own, free); no list of 200 features up front, small committed chunks instead; free run decides from what named products do; build it on a branch called `edge`.
+- Built on `edge`: stand-in agents for the helper roles, quota as a wait, a preflight probe that needs a tool call, night modes and the question in `nightshift.sh`, the milestone, the explorer, checkpoints and `done --merge --upto`, the researcher and the `refs:` gate. CHANGELOG v0.15.0 has the list and what is not in it.
+- Verified: `tests/long-night.sh` 94 ok, 0 failed (19 scenarios) on the committed tree. `tests/goal-loop.sh` 124 ok and `tests/stress-two-lanes.sh` 4 rounds ok on the tree before the last three small edits (two unused variables removed, one sed character class, one more scenario). A rerun of `goal-loop.sh` on the committed tree was at 85 ok, 0 failed when the machine ran low on memory and the run was stopped; it was not started again. shellcheck -S error is clean (0.11.0, the CI gate), install equals payload, and the CI install-smoke steps pass by hand.
+- NOT verified: anything with a real model. The researcher has only met the fake agent, which browses nothing. `quota_wait_minutes` has not waited on a real quota. The question in `nightshift.sh` was driven through a pipe, not typed at a terminal. CI has not run: `edge` is not pushed.
+- Also: FUTURE.md has six new sections from this review, each marked with what is built. D-008's `Status:` still said "not committed" after its release; corrected to its commit. The research cost a little quota: three small claude calls, and one short agy turn that a research agent started by accident.
+- Next, for the human: push `edge` if CI should run on it. Install it into one project from this checkout (`sh install.sh <project> --refresh`), give `verifier_agent` a second name from another quota bucket, and run one real night before any of it goes to `main`.
+
+### claude — 2026-11-20 — HOLD
+v0.15.0-edge is committed on the local branch `edge` and not pushed: it waits for the human to read it and for a real night.

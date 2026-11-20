@@ -3,7 +3,7 @@
 
 # STATUS board
 
-_Last generated: 2026-11-13 22:42 by status.sh_
+_Last generated: 2026-11-20 01:15 by status.sh_
 
 ## Work units
 
@@ -23,12 +23,12 @@ Status set: `waiting` · `writing` · `need-feedback` · `review` · `done` · `
 
 | | |
 |--|--|
-| Branch | `main` |
-| Ahead/behind upstream | 2 ahead / 0 behind upstream |
-| Dirty files | 2 |
-| Last session token | claude — 2026-11-13 — PUSHED |
+| Branch | `edge` |
+| Ahead/behind upstream | no upstream configured |
+| Dirty files | 42 |
+| Last session token | claude — 2026-11-20 — HOLD |
 
 ## Warnings
 
 - _(none)_
-- next decision id: D-009
+- next decision id: D-010
