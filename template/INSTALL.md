@@ -30,7 +30,8 @@ a human — or a permission prompt — something concrete to approve.
 `CLAUDE-SNIPPET.md`, wrapped in `<!-- apsolut-agents:begin -->` / `<!-- apsolut-agents:end -->`.
 It never rewrites, reorders, or deletes existing content, and it skips a file that
 already contains the begin marker, so re-running is safe. Existing `CLAUDE.md` and
-`AGENTS.md` both get wired; if neither exists, `CLAUDE.md` is created.
+`AGENTS.md` both get wired; if neither exists, only `CLAUDE.md` is created. Codex looks
+for `AGENTS.md`: if you use it, run `touch CLAUDE.md AGENTS.md` before `--wire`.
 
 ### 1a. Installing without executing the script
 

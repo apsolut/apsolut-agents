@@ -189,11 +189,13 @@ sh install.sh <path-to-your-repo> --wire      # from a local clone
 npx degit apsolut/apsolut-agents/template .apsolut-agents   # payload only, no refresh logic
 ```
 
-**What `--wire` does to your `CLAUDE.md`:** it *appends* the bootstrap block from
+**What `--wire` does to your `CLAUDE.md` and `AGENTS.md`:** it *appends* the bootstrap block from
 `CLAUDE-SNIPPET.md` between `<!-- apsolut-agents:begin -->` and
 `<!-- apsolut-agents:end -->`. It never rewrites or reorders existing content, and
 it skips the file entirely if the begin marker is already there — so re-running is
-safe. If neither `CLAUDE.md` nor `AGENTS.md` exists, it creates `CLAUDE.md`.
+safe. It wires `CLAUDE.md` and `AGENTS.md`, whichever exist. If neither does, it
+creates `CLAUDE.md` only. Codex looks for `AGENTS.md`, so if you use it, run
+`touch CLAUDE.md AGENTS.md` before `--wire` and both get the block.
 Omit `--wire` and you can paste the block yourself.
 
 **No-exec install (sandboxed agents, restrictive permission policies):** the
@@ -353,6 +355,7 @@ template/         the payload — what lands in your repo as .apsolut-agents/
 tests/            the night loop end to end against a fake agent CLI and a fake gh (CI runs it)
 docs/             sample night report, demo recording script
 .apsolut-agents/  this repo's own live workspace (dogfood)
+AGENTS.md         instructions for agents working on this repo
 ```
 
 Design lineage: the protocol was pruned against evidence from a real multi-week,

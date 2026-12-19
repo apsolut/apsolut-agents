@@ -4,7 +4,7 @@
 **The only file with project-specific details.** Everything else in `.apsolut-agents/`
 is generic and points here.
 
-_Tier: 0 (core). Last updated: 2026-07-28 by Claude._
+_Tier: 0 (core). Last updated: 2026-12-19 by Claude._
 
 ---
 
@@ -13,7 +13,7 @@ _Tier: 0 (core). Last updated: 2026-07-28 by Claude._
 | | |
 |---|---|
 | **Project** | apsolut-agents — the multi-agent workspace boilerplate itself (this repo dogfoods it) |
-| **Repo / remote** | `origin git@github.com:apsolut/apsolut-agents.git`, branch `main` |
+| **Repo / remote** | `origin https://github.com/apsolut/apsolut-agents.git`. Work on `edge`; `main` is what `install.sh` serves |
 | **Stack** | Markdown + POSIX sh (Git Bash on Windows). No runtime, no deps beyond git/sed/awk/grep. |
 | **Deploy target** | none — "shipping" = users copying `template/` via `install.sh` |
 
