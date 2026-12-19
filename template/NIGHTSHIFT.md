@@ -68,7 +68,7 @@ night tip, and the worker's prompt carries the dep's handoff.
 
 ## The loop (per card)
 
-claim (`mkdir claims/<id>` mutex → card rewrite with owner/status) → spawn worktree →
+claim (`claims/<id>/`, owned by whoever creates its `pid` file → card rewrite with owner/status) → spawn worktree →
 run the agent's headless CLI with the card as prompt, hard timeout → salvage-commit
 any uncommitted work → run `green_cmd`; **the green check decides, never the LLM's
 own claim** → green: `status: review`, branch waits for morning · red: the attempt

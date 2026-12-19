@@ -36,6 +36,11 @@ HB="$WS/HEARTBEAT.md"; LOG="$WS/agent-log.md"
 DATE=$(date +%Y-%m-%d)
 SPENDF="$WS/runs/.spend-$DATE"
 mkdir -p "$WS/claims" "$WS/runs"
+# Take a claim or a lock: 0 = this process owns the folder now. mkdir alone does not
+# decide it: the mkdir of Ubuntu 26.04 (uutils 0.8.0) can report success to two
+# processes that create one folder in the same instant. The pid file is created only if
+# it does not exist (set -C), and one process can do that.
+take_dir() { mkdir "$1" 2>/dev/null && ( set -C; echo $$ > "$1/pid" ) 2>/dev/null; }
 
 cfg() { [ -f "$HB" ] && sed -n "s/^$1:[[:space:]]*//p" "$HB" | head -1 | tr -d '\r' || true; }
 num_or() { case "$1" in ''|*[!0-9.]*|*.*.*) echo "$2";; *) echo "$1";; esac; }
@@ -222,9 +227,9 @@ run|--detached-child)
   fi
 
   # --- claim (same mutex runner.sh uses) ----------------------------------------
-  mkdir "$WS/claims/$ID" 2>/dev/null || { echo "error: $ID is already claimed (a runner lane or another delegation owns it) — 'delegate.sh status'" >&2; exit 1; }
+  take_dir "$WS/claims/$ID" || { echo "error: $ID is already claimed (a runner lane or another delegation owns it) — 'delegate.sh status'" >&2; exit 1; }
   CLAIM="$WS/claims/$ID"
-  echo $$ > "$CLAIM/pid"; echo "$AGENT" > "$CLAIM/agent"; echo delegate > "$CLAIM/via"
+  echo "$AGENT" > "$CLAIM/agent"; echo delegate > "$CLAIM/via"
   # count the round at DISPATCH, not completion: otherwise stop-and-redispatch evades the cap
   echo "$ROUND" > "$WS/runs/.rounds-$ID"
   RELEASED=no

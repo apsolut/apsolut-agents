@@ -85,6 +85,10 @@ in one project, run `sh install.sh <project> --refresh` from an `edge` checkout.
 - **A `check:` that timed out before the change counted as red,** and so as proof that
   the test was real. It now blocks the card. After the change, a check that timed out
   or could not run says so in the reason.
+- **Two lanes could own one lock on Ubuntu 26.04.** Its `mkdir` (uutils 0.8.0) can tell
+  two processes that each made the same folder: 290 of 2000 tries with four racing.
+  Claims, the lane check and the night-branch lock rested on it, and a lane died with
+  exit 255. The owner is now whoever creates the `pid` file.
 - **Work a git hook refused to commit could read as green.** The checks ran on the files
   and the commit did not have them. The attempt is now red and the work is kept.
 - **`partial` was ignored.** A worker could report half a card and have it land. It is

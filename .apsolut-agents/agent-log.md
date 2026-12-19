@@ -397,3 +397,8 @@ v0.15.0-edge is committed on the local branch `edge` and not pushed: it waits fo
 - Real verifiers, one run each on the planted faults: agy with `gemini-4-neon-high` 5 of 5 caught, Grok 5 of 5, no false alarm on the two good changes. One run is a sample, not a rate.
 - NOT verified: a real night with these changes. Scenarios for the new refusals in `delegate.sh` and in `worktree.sh done --merge` (git status failing on the primary) were not written.
 - An upgrade can stop a night that used to start: a `forbid_added:` pattern or `protect:` path that cannot be read is now refused. `doctor.sh` names it.
+
+### claude — 2026-12-19 — the lane that exits 255: found and fixed
+- The first CI run of 8f05d1b failed one two-lane stress round of four: a lane exited 255 with "cannot lock ref ... reference already exists". It is the defect seen once on 2026-11-13.
+- Cause, measured: the `mkdir` of Ubuntu 26.04 (uutils 0.8.0, also on the CI image) told more than one of four racing processes that it made the folder, in 290 and 405 of 2000 rounds. Every claim and lock rested on it. The owner is now whoever creates the `pid` file with `set -C`: 0 of 2000.
+- Verified on Ubuntu 26.04 (WSL): goal-loop 146 ok, long-night 94 ok, planted faults 11 of 11, stress 16 rounds ok. In Git Bash: stress 4 rounds, scenarios 32, 36, 37 and the gate. The full goal-loop and long-night were not rerun in Git Bash after this fix.

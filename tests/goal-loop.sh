@@ -473,4 +473,21 @@ check "the work is kept" 'grep -q "a.txt" "$W/runs/T-01-attempt1.uncommitted.dif
 check "work the hook accepts is committed by the runner and lands" 'grep -q "^integrated: $(NB)" "$W/work/T-02.md"'
 fi
 
-suite_end goal-loop 143
+if want G37; then
+echo "[G37] one owner per lock, also where mkdir tells two processes they made the folder"
+T=$(mktemp -d); TMPS="$TMPS $T"
+for s in runner delegate; do
+  # a stand-in for that mkdir: a folder that exists counts as made
+  cat > "$T/take-$s.sh" <<X
+mkdir() { command mkdir "\$@" 2>/dev/null || [ -d "\$1" ]; }
+$(grep '^take_dir() ' "$ROOT/template/scripts/$s.sh")
+take_dir "\$1"
+X
+  sh "$T/take-$s.sh" "$T/lock-$s" && first=0 || first=$?
+  sh "$T/take-$s.sh" "$T/lock-$s" && second=0 || second=$?
+  check "$s.sh: the first takes it, the second does not" '[ "$first" -eq 0 ] && [ "$second" -ne 0 ]'
+done
+check "no script takes a lock with a bare mkdir" '! grep -nE "(until|if !|^ *) *mkdir \"" "$ROOT"/template/scripts/*.sh'
+fi
+
+suite_end goal-loop 146

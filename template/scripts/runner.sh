@@ -252,11 +252,16 @@ over_budget() { capped && awk -v s="$(spent)" -v b="$BUDGET" 'BEGIN{exit !(s+0 >
 # start line ("$100", "off")
 spend_txt() { if capped; then echo "\$$(spent) / \$$BUDGET"; else echo "\$$(spent) (no cap)"; fi; }
 if capped; then BUDGET_TXT="\$$BUDGET"; else BUDGET_TXT=off; fi
+# Take a claim or a lock: 0 = this process owns the folder now. mkdir alone does not
+# decide it: the mkdir of Ubuntu 26.04 (uutils 0.8.0) can report success to two
+# processes that create one folder in the same instant. The pid file is created only if
+# it does not exist (set -C), and one process can do that.
+take_dir() { mkdir "$1" 2>/dev/null && ( set -C; echo $$ > "$1/pid" ) 2>/dev/null; }
 add_spend() { # lanes share the ledger: read-modify-write under a mutex
   # best effort: after ~10s take the mutex by force, after ~20s write without it. A
   # ledger that is off by one card beats a lane stuck on a lock it cannot remove.
   n=0
-  until mkdir "$SPENDF.lock" 2>/dev/null; do
+  until take_dir "$SPENDF.lock"; do
     n=$((n+1))
     if [ "$n" -eq 50 ]; then rm -rf "$SPENDF.lock" 2>/dev/null || true; fi
     [ "$n" -ge 100 ] && break
@@ -591,14 +596,14 @@ fi
 
 # --- lane singleton: one runner per agent name -----------------------------------
 LANE="$WS/claims/.lane-$AGENT"
-if ! mkdir "$LANE" 2>/dev/null; then
+if ! take_dir "$LANE"; then
   lp=$(cat "$LANE/pid" 2>/dev/null || echo "")
   if [ -n "$lp" ] && kill -0 "$lp" 2>/dev/null; then
     echo "error: runner for '$AGENT' already active (pid $lp)" >&2; exit 1
   fi
-  rm -rf "$LANE"; mkdir "$LANE"
+  rm -rf "$LANE"
+  take_dir "$LANE" || { echo "error: another runner for '$AGENT' started in the same moment" >&2; exit 1; }
 fi
-echo $$ > "$LANE/pid"
 
 CURRENT_ID=""; FINISHED=no
 cleanup() {
@@ -637,7 +642,7 @@ trap 'exit 143' TERM
 
 lock() { # $1 name → spin up to ~10 min for a cross-lane mutex
   n=0; nopid=0
-  until mkdir "$WS/claims/$1" 2>/dev/null; do
+  until take_dir "$WS/claims/$1"; do
     n=$((n+1)); [ "$n" -ge 120 ] && return 1
     lp=$(cat "$WS/claims/$1/pid" 2>/dev/null || true)
     # a holder that died: its pid is gone, or it never got to write one (seen three
@@ -649,9 +654,8 @@ lock() { # $1 name → spin up to ~10 min for a cross-lane mutex
     fi
     sleep 5
   done
-  echo $$ > "$WS/claims/$1/pid"
 }
-unlock() { rm -rf "${WS:?}/claims/$1"; }
+unlock() { rm -rf "${WS:?}/claims/$1" 2>/dev/null || true; }
 
 # --- lane preflight: prove every role CLI can answer before burning cards ----------
 # One probe from an empty temp cwd (never the repo — the CLI runs with a bypassed
@@ -1685,9 +1689,8 @@ while :; do
     tick "idle — no ready cards"; sleep "$POLL"; continue
   fi
 
-  mkdir "$WS/claims/$ID" 2>/dev/null || { sleep 5; continue; }
+  take_dir "$WS/claims/$ID" || { sleep 5; continue; }
   CURRENT_ID=$ID
-  echo $$ > "$WS/claims/$ID/pid"
   CARD="$WS/work/$ID.md"
   # The card as FIRST claimed tonight is what gets judged, on every attempt. A worker
   # that edits its own card (a lower verify:, a softer check: or Done-when) changes

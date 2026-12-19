@@ -169,7 +169,7 @@ for subagent fan-outs, and for the same reason:
 
 Same claim mutex (`claims/<id>`), same card fields, same spend file — so an in-session
 delegation and an overnight `runner.sh` lane **cannot double-claim a card**, in either
-order. Whichever gets `mkdir claims/<id>` first owns it; the other refuses and says so.
+order. Whichever creates `claims/<id>/pid` first owns it; the other refuses and says so.
 
 If you delegate during the day and leave the branch in `review`, the night runner will
 not touch that card (it only claims `status: waiting`). Conversely, a card a runner
