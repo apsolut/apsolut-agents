@@ -57,8 +57,7 @@ cp <source>/VERSION <your-repo>/.apsolut-agents/VERSION
 `<source>` is a clone, or an unpacked
 `https://github.com/apsolut/apsolut-agents/archive/refs/heads/main.tar.gz`.
 
-**Verify it.** This is the same check the project uses to keep `template/` and its own
-dogfood instance honest:
+**Verify it.** The project's own tests make the same comparison after an install:
 
 ```sh
 diff -r <source>/template <your-repo>/.apsolut-agents --exclude=VERSION

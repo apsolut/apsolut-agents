@@ -9,3 +9,6 @@ ideas/
 .apsolut/
 .claude/
 .enola/
+
+# the maintainer's own installed copy; what users get is template/
+/.apsolut-agents/

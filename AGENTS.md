@@ -4,13 +4,29 @@ A drop-in folder of markdown and small shell scripts that lets coding CLIs (Clau
 
 **Stack:** Markdown + POSIX sh (Git Bash on Windows). Nothing to install beyond git, sed, awk and grep.
 
-## Start here
+## What is where
 
-1. Read `.apsolut-agents/README.md` and `.apsolut-agents/PROJECT.md`: how agents work together here, what needs the human, and what must not be undone.
-2. Read `.apsolut-agents/state/PROJECT_STATE.md` and the end of `.apsolut-agents/agent-log.md`.
-3. Before handing work to another agent, read `.apsolut-agents/DELEGATION.md`.
+- `template/`: what users install. It lands in their project as `.apsolut-agents/`. Make every change to a script, prompt or doc here.
+- `install.sh`: the installer and upgrader.
+- `tests/`: the night loop, run against a fake agent.
+- `CHANGELOG.md`, `FUTURE.md`: what changed and why, and ideas not built yet.
+- `.apsolut-agents/`: the maintainer's own installed copy, gitignored. A fresh clone doesn't have it, so skip it if it's missing. If it's there, read its `PROJECT.md`, `state/PROJECT_STATE.md` and the end of `agent-log.md` before you start, and `DELEGATION.md` before handing work to another agent.
 
-`template/` is what users install. `.apsolut-agents/` is this repo's own installed copy. A change to a script, prompt or doc goes into both, and the two copies stay identical. Files marked `kind=instance` on line 1 differ on purpose.
+Work on `edge`. `main` is what `install.sh` serves to users.
+
+## Ask the human first
+
+- Renaming or removing a file in `template/`: it breaks `--refresh` for existing installs
+- Changing the `kind=` or tier labels on line 1: every install depends on them
+- Adding a dependency beyond git and POSIX sh
+- Pushing or publishing
+
+## Do not undo
+
+- Agents coordinate only in the primary worktree. The `.primary` pointer sends the other worktrees there.
+- `install.sh --refresh` never overwrites a `kind=instance` file. Those hold the user's data.
+- Scripts stay POSIX sh. Git Bash is the only shell we can count on everywhere.
+- The file table in `template/INSTALL.md` section 5 matches `find template -type f` one to one.
 
 ## Commands
 
@@ -25,7 +41,7 @@ ONLY="L2 L4" sh tests/long-night.sh   # single scenarios
 The owner's notes. The whole folder is gitignored, so a fresh clone doesn't have it. If it's missing, skip this part.
 
 - Plans: `.apsolut/02-plan/`. Current work is the plan with `status: active`
-- Decisions: `.apsolut/05-decisions/`, private ones. Project decisions are in `.apsolut-agents/decisions/DECISIONS.md`
+- Decisions: `.apsolut/05-decisions/`, private ones. Decisions about the workspace itself are in `.apsolut-agents/decisions/DECISIONS.md`
 - Knowledge: `.apsolut/06-knowledge/`
 - Library: `.apsolut/04-library/`, source material others wrote
 - Reports: `.apsolut/09-reports/`, dated measurements

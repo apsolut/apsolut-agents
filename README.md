@@ -340,13 +340,6 @@ means no cap; any number above zero is a hard stop.
 
 `doctor.sh` says which way the night cap is set.
 
-## This repo dogfoods itself
-
-`.apsolut-agents/` at the root of this repo is a **live instance** of the template,
-tracking the development of apsolut-agents itself — open it for a real, filled-in
-example. `template/` is the pristine payload that `install.sh` copies; the two are
-kept honest by the `kind=doc|instance|generated` labels on line 1 of every file.
-
 ## Layout
 
 ```
@@ -354,7 +347,6 @@ install.sh        installer / upgrader
 template/         the payload — what lands in your repo as .apsolut-agents/
 tests/            the night loop end to end against a fake agent CLI and a fake gh (CI runs it)
 docs/             sample night report, demo recording script
-.apsolut-agents/  this repo's own live workspace (dogfood)
 AGENTS.md         instructions for agents working on this repo
 ```
 
