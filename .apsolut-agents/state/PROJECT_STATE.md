@@ -44,7 +44,7 @@ no — HOLD lifted 2026-07-29: human provided the remote (github.com/apsolut/aps
 | v0.11.0 (lane caps) + v0.12.0 (risk routing, `Blocked by:`, `intake.sh`) | Claude | done — on main and tagged, pushed 2026-11-11 (fast-forward, no PR) |
 | v0.13.0 (fail fast, lane parking, `nightshift.sh`), v0.13.1 (full access by default, one report for all lanes), v0.13.2 (crash safety) | Claude | done — on main and tagged (PRs #2 to #5); v0.13.2 pushed 2026-11-12 |
 | v0.14.0 (spend caps off by default; empty or `0` = no cap; README caution block) — D-008. Also in it: `status.sh` no longer dies on a decision id of 008 or above | Claude | done — on main and tagged, pushed 2026-11-13 (PR #6, fast-forward). This repo's own `HEARTBEAT.md` still says 100 / 25 (the human's file) |
-| v0.15.0-edge (the long night: stand-in agents, quota as a wait, a probe with a tool call, night modes, the explorer, checkpoints, research before a decision) — D-009 | Claude | built on the `edge` branch, local, not pushed. Fake agent only: `tests/long-night.sh` and `tests/goal-loop.sh`. `main` and installed copies are still v0.14.0 |
+| v0.15.0 (the long night: stand-in agents, quota as a wait, a probe with a tool call, night modes, the explorer, checkpoints, research before a decision) — D-009 | Claude | done — merged to `main` 2026-12-19, not tagged. Fake agent only: `tests/long-night.sh` and `tests/goal-loop.sh`; no real night yet |
 
 ## Blockers
 

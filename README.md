@@ -279,10 +279,10 @@ cap trips. In the morning, a **reviewer** puts an *Attention* section at the top
 the night report, and one `worktree.sh done NIGHT-<date> --merge` lands the night.
 The default branch never moves on its own.
 
-### The whole night (on the `edge` branch, not released)
+### The whole night (v0.15, not yet run with real models)
 
-In v0.14 the night ends when `done_cmd` passes, which can be an hour in. On `edge`
-(v0.15.0) `nightshift.sh` asks how the night should run:
+In v0.14 the night ends when `done_cmd` passes, which can be an hour in. From
+v0.15.0 `nightshift.sh` asks how the night should run:
 
 ```
 How should tonight run?
@@ -299,8 +299,7 @@ ends the night. In mode 3 a **researcher** looks at how the products you name ha
 an open question, and a card that decides must cite what it found. In the morning
 `worktree.sh done NIGHT-<date> --merge --upto goal` lands the night up to the
 milestone and leaves the rest for review. Details: `NIGHTSHIFT.md`, "The whole
-night". It has run against the fake agent only. `install.sh` pulls `main`: to try
-`edge`, run `sh install.sh <project> --refresh` from an `edge` checkout.
+night". It has run against the fake agent only, so watch the first night.
 
 ## Cards from GitHub issues
 

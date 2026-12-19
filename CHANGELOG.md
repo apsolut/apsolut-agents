@@ -3,7 +3,7 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
-## v0.15.0 — on `edge`, not released
+## v0.15.0 — 2026-12-19
 
 The night that keeps going. On the first real goal night (2026-11-14) the workers
 needed 1 h 43 min for ten cards, and for about five of the nine hours no lane was
@@ -12,9 +12,10 @@ broken hook had ended the first start in eight minutes. Nothing here has run wit
 real models yet. `tests/long-night.sh` covers it against the fake agent (19
 scenarios), and `tests/goal-loop.sh` still passes unchanged.
 
-Everything below is on the `edge` branch. `install.sh` and `upgrade.sh` still pull
-`main`, so installed copies do not get it until it is merged and tagged. To try it
-in one project, run `sh install.sh <project> --refresh` from an `edge` checkout.
+Merged to `main` before a real night has run on it. `install.sh` and `upgrade.sh` pull
+`main`, so installed copies get it on their next upgrade. Run `doctor.sh` afterwards: a
+`forbid_added:` pattern or `protect:` path that cannot be read now stops the night at the
+start. To stay on the previous release, use `--tag v0.14.0`.
 
 ### Added
 - **Night modes.** `nightshift.sh` asks how the night should run when a person starts
