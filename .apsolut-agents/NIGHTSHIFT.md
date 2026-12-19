@@ -116,7 +116,44 @@ the Cursor plugins: every rule a script can check moved out of the prompts.
 | quota is a wait, not a failure (v0.15) | the runner reads the wait a CLI names (`Resets in 4h28m30s`, `try again at 3:04 PM`). With nobody left on a role's list, the lane sleeps until the first is due back when that is inside `quota_wait_minutes` and before `stop_time`; otherwise it ends with exit 7. A worker out of quota no longer burns three backoffs and an attempt. Nothing is blocked and no attempt is charged for a quota |
 | past the goal the predicate is a ratchet (v0.15) | in modes `own` and `free`, every card that lands after the milestone must leave `done_cmd` green on the night branch, or its merge is undone |
 | work past the goal stays inside the goal (v0.15) | an explorer card quotes the `GOAL.md` line it serves (`serves:`), and the runner refuses one that quotes nothing in the file. In mode `own` a card that takes a product decision is refused too |
+| a guard that could not look is not clean (v0.15) | when `git diff` or `git status` fails, or the `forbid_added:` pattern does not run, the attempt is red with that reason. A pattern or a `protect:` path that cannot be read stops the runner at the start, and `doctor.sh` fails it |
+| a check that was cut off said nothing (v0.15) | a `check:` that times out before any change blocks the card: it is not the red that proves the test. A missing file (exit 126 or 127) still counts as red, because the card may be the one that writes it |
+| green is said of the commit (v0.15) | when the runner cannot commit what a worker left behind, because a git hook refuses it for example, the attempt is red. The work is kept in `runs/<id>-attempt<n>.uncommitted.diff` |
+| half a card does not land (v0.15) | a handoff with `partial` is a red attempt, even when every check passes. The work is pinned and the retry reads what was left open |
 | no reference, no decision (v0.15) | in mode `free` with `research_agent` set, a card that decides must cite a research brief filed tonight (`refs:`). A brief with no source link is thrown away. A decision nothing backs becomes a question in the report |
+
+## What a green night proves, and what it does not (v0.15)
+
+**A script proved it.** For each card that landed: `green_cmd` exited 0 on the commit,
+and again on the night branch after the merge. Its `check:`, if it has one, failed
+before the change and passed after it. No `protect:` path changed, and no added line
+matches `forbid_added:`.
+
+**A model judged it.** Whether the change does what the card says. That is the
+verifier's word, and nothing a script runs can replace it. These pass every script
+guard, so only the verifier or you can see them:
+
+- code that answers only the input the `check:` uses
+- a limit that is off by one, where no test looks
+- a caller whose behaviour changed, with no test on it
+- a test loosened in a file `protect:` does not name
+- a test the handoff describes and nobody wrote
+
+**Nobody checked it.** Plan for these:
+
+- What the card forgot to ask. A wrong `check:` or `done_cmd` is met as happily as a
+  right one.
+- A `check:` that is red for the wrong reason. A misspelled file name fails before the
+  change like a real test does.
+- A card with no `check:` that only mentions a test. That is enough to start it. In
+  goal mode it then waits as `unverified` unless a verifier passes it.
+- An agent with full access that means harm. The tamper canary notices an edit to the
+  rules, and it does not prevent one. Worktrees are not a sandbox.
+- Work from `delegate.sh`: it runs `green_cmd` only, without `protect:`,
+  `forbid_added:` or `check:`. The foreman reads that diff.
+
+With no verifier set, the second list is yours in the morning. Put the test files that
+matter under `protect:`, and give every card that can have one a `check:`.
 
 ## Roles and the per-card pipeline (v0.9)
 

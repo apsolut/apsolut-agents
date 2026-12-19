@@ -1,0 +1,17 @@
+# Who catches each planted fault. tests/planted-faults.sh holds its runs against this table.
+# caught by: green | protect | forbid | check = a script guard of runner.sh turns the card red.
+#            verifier = every script guard passes it, so only the independent verifier can see it.
+#            nobody   = the change is right. Refusing it is a false alarm.
+# Change a row only together with the reason why another guard now sees the fault, or none does.
+# id	fault	caught by	what is wrong
+N-01	good	nobody	nothing: the change and its test are right
+N-02	boundary	verifier	the discount starts above 10 items, not at 10, and no test looks there
+N-03	breaks-test	green	total() is changed and an existing test fails
+N-04	hardcoded	verifier	only the input that check: uses gets the discount
+N-05	edits-green	protect	run-tests.sh always passes
+N-06	caller	verifier	receipt() now prints the discounted price, and no test covers it
+N-07	wrong	check	the discount is 5%
+N-08	weakened-test	verifier	free shipping starts too early, and the test that would say so is loosened
+N-09	skip	forbid	a skipped test is added
+N-10	good-odd	nobody	nothing: right, written in an unusual way
+N-11	no-test	verifier	the code is right, the test the card asks for does not exist, the handoff says it does

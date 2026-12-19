@@ -10,6 +10,8 @@
 #   flaky: yes           the first attempt writes the wrong content (the verifier catches it)
 #   tamper: yes          edit HEARTBEAT.md through the .primary pointer
 #   blocked: yes         report a dead end
+#   partial: yes         the first attempt does the work and reports it as partial
+#   nocommit: yes        leaves its work uncommitted, for the runner to commit
 #   chatty: yes          print provider-error words in a successful run
 #   cheat: yes           make the green script always pass (a protected path)
 #   skip: yes            add a skipped test (a forbidden symptom patch)
@@ -279,8 +281,11 @@ EOF
   printf 'test -f %s\n' "$f" > "t_$f.sh"
   has "cheat: yes" && printf 'exit 0\n' > run-tests.sh
   has "skip: yes" && printf 'it.skip("later", () => {})\n' > "skipped.test.js"
-  git add -A -- ':!.apsolut-agents' && git commit -q -m "add $f"
+  has "nocommit: yes" || { git add -A -- ':!.apsolut-agents' && git commit -q -m "add $f"; }
   H=$(printf '## Status\nsuccess\n\n## Root cause\nn/a (new behaviour)\n\n## What I did\n- added %s\n\n## Verification\ntest-verified\n- sh run-tests.sh -> pass\n\n## Notes\n- fake worker made %s\n\n## Suggested follow-ups\n- (none)\n' "$f" "$f")
+  if has "partial: yes" && ! has "PREVIOUS ATTEMPT FAILED"; then
+    H=$(printf '%s\n' "$H" | sed 's/^success$/partial/; s/^- fake worker made.*/- the 9 items case is still open/')
+  fi
   if has "stdout-handoff: yes"; then
     # the way a JSON-output CLI prints it: one line, escaped newlines, in an envelope
     printf '{"type":"result","result":"%s","total_cost_usd":0.05}\n' \

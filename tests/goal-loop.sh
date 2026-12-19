@@ -7,6 +7,8 @@
 set -eu
 
 . "$(dirname "$0")/lib.sh"
+[ -z "${ONLY:-}" ] || only_known "$0"   # scenarios 1-31 always run together; the named ones can run alone
+if [ -z "${ONLY:-}" ]; then
 
 echo "[1] goal loop: card, verifier, integration, planner, goal met"
 setup "a.txt and b.txt exist" 'test -f a.txt \&\& test -f b.txt'
@@ -395,7 +397,80 @@ printf '\n### D-010 — the tenth  (a date)\n' >> "$W/decisions/DECISIONS.md"
 stat
 check "D-010 is ten: the next id is D-011" '[ "$SRC" -eq 0 ] && grep -q "^- next decision id: D-011$" "$W/STATUS.md"'
 
-echo
-echo "goal-loop: $PASSN ok, $FAILN failed"
-[ -z "${KEEP:-}" ] || echo "kept fixtures:$TMPS"
-[ "$FAILN" -eq 0 ] || { echo "last runner output:"; tail -30 "$T/runner.out"; exit 1; }
+fi
+
+if want G32; then
+echo "[G32] a guard that could not look is not clean"
+T=$(mktemp -d); TMPS="$TMPS $T"; G="$T/g"
+git init -q -b main "$G"; git -C "$G" config user.email t@example.invalid; git -C "$G" config user.name t; git -C "$G" config commit.gpgsign false
+echo a > "$G/f"; git -C "$G" add f; git -C "$G" commit -qm a; A0=$(git -C "$G" rev-parse HEAD)
+echo 'it.skip(1)' >> "$G/f"; git -C "$G" commit -qam b
+eval "$(sed -n '/^protected_hits() {/,/^}/p; /^forbidden_hits() {/,/^}/p; /^tracked_dirty() {/,/^}/p; /^tree_state() {/,/^}/p; /^tree_moved() {/,/^}/p' "$ROOT/template/scripts/runner.sh")"
+PROTECT=f; FORBID='\.skip\('
+check "both guards see a real hit" '[ "$(protected_hits "$G" "$A0" HEAD)" = f ] && forbidden_hits "$G" "$A0" HEAD | grep -q "it.skip"'
+check "a git diff that fails is not clean, for either guard" '! protected_hits "$G" deadbeef HEAD >/dev/null && ! forbidden_hits "$G" deadbeef HEAD >/dev/null'
+check "a clean diff is clean" 'v=$(forbidden_hits "$G" "$A0" "$A0") && [ -z "$v" ] && v=$(protected_hits "$G" "$A0" "$A0") && [ -z "$v" ]'
+FORBID='\.skip('
+check "a broken pattern is not clean" '! forbidden_hits "$G" "$A0" HEAD >/dev/null'
+check "a clean tree is clean, an edited one and an unreadable one are not" '! tracked_dirty "$G" && tracked_dirty "$T/nowhere" && { echo x >> "$G/f"; tracked_dirty "$G"; }'
+check "a tree that moved, or that git cannot read, is not the same tree" 's0=$(tree_state "$G") && ! tree_moved "$G" "$s0" && { echo y >> "$G/f"; git -C "$G" commit -qam c; tree_moved "$G" "$s0"; } && tree_moved "$T/nowhere" "$(tree_state "$T/nowhere")"'
+setup "" '' 'forbid_added: \.skip('
+card T-01 "make: a.txt"
+run
+check "the runner refuses a broken forbid_added before any card" '[ "$RC" -eq 1 ] && grep -q "forbid_added in HEARTBEAT.md is not a valid" "$T/runner.out" && grep -q "^status: waiting" "$W/work/T-01.md"'
+DRC=0; ( cd "$R" && sh .apsolut-agents/scripts/doctor.sh ) > "$T/doctor.out" 2>&1 || DRC=$?
+check "doctor.sh fails it too" '[ "$DRC" -eq 1 ] && grep -q "FAIL.*forbid_added" "$T/doctor.out"'
+sed -i '/^forbid_added:/d' "$W/HEARTBEAT.md"; echo 'protect: :(bogus)x' >> "$W/HEARTBEAT.md"
+run
+check "the runner refuses protect: paths git cannot read" '[ "$RC" -eq 1 ] && grep -q "git cannot read the protect: paths" "$T/runner.out"'
+DRC=0; ( cd "$R" && sh .apsolut-agents/scripts/doctor.sh ) > "$T/doctor.out" 2>&1 || DRC=$?
+check "doctor.sh fails those too" '[ "$DRC" -eq 1 ] && grep -q "FAIL.*protect:" "$T/doctor.out"'
+fi
+
+if want G33; then
+echo "[G33] a check: cut off by the clock is not a red check"
+setup "" '' "check_timeout_minutes: 1"
+card T-01 "make: a.txt" "check: sleep 90"
+card T-02 "make: c.txt" "check: sh t_c.txt.sh"
+run
+check "the check that timed out blocks the card before any model runs" 'grep -q "^status: blocked" "$W/work/T-01.md" && grep -q "timed out after 1m before any change" "$W/work/T-01.md" && [ ! -f "$W/runs/T-01-attempt1.out" ]'
+check "a check whose file the card has yet to write is red, and the card goes on" 'grep -q "^status: review" "$W/work/T-02.md"'
+fi
+
+if want G34; then
+echo "[G34] a worker that says partial is believed: half a card does not land"
+setup "a.txt exists" 'test -f a.txt'
+card T-01 "make: a.txt
+partial: yes"
+run
+check "attempt 1 is red with the open item, though every check would pass" 'grep -q "red T-01 attempt 1.*" "$W/runs/trail-$(D).tsv" && grep -q "only partly done: - the 9 items case is still open" "$W/runs/T-01-attempt1.fail"'
+check "attempt 2 finishes it and lands" '[ "$RC" -eq 0 ] && [ "$(cat "$W/runs/.attempts-$(D)-T-01")" = 2 ] && grep -q "^integrated: $(NB)" "$W/work/T-01.md"'
+fi
+
+if want G35; then
+echo "[G35] a worktree git cannot read is not clean"
+setup "" ''
+card T-01 "make: a.txt"
+run
+WTP=$(sed -n 's/^worktree: //p' "$W/work/T-01.md")
+mv "$WTP/.git" "$WTP/.git-away"; echo "gitdir: /nowhere" > "$WTP/.git"
+DRC=0; ( cd "$R" && sh .apsolut-agents/scripts/worktree.sh done T-01 ) > "$T/done.out" 2>&1 || DRC=$?
+check "done refuses and the folder stays" '[ "$DRC" -ne 0 ] && grep -q "counted as dirty" "$T/done.out" && [ -f "$WTP/a.txt" ]'
+fi
+
+if want G36; then
+echo "[G36] work a git hook refuses to commit is not green"
+setup "a.txt exists" 'test -f a.txt'
+card T-01 "make: a.txt
+nocommit: yes"
+card T-02 "make: b.txt
+nocommit: yes"
+printf '#!/bin/sh\nif git diff --cached --name-only | grep -qx a.txt; then echo "hook: a.txt is refused" >&2; exit 1; fi\n' > "$R/.git/hooks/pre-commit"; chmod +x "$R/.git/hooks/pre-commit"
+run
+check "the card is blocked by a rule, though every check would pass on its files" 'grep -q "^status: blocked" "$W/work/T-01.md" && grep -q "could not be committed" "$W/work/T-01.md" && grep -q "^Blocked by: rule" "$W/work/T-01.md"'
+check "the retry can read what the hook said" 'grep -q "hook: a.txt is refused" "$W/runs/T-01-attempt1.fail"'
+check "the work is kept" 'grep -q "a.txt" "$W/runs/T-01-attempt1.uncommitted.diff"'
+check "work the hook accepts is committed by the runner and lands" 'grep -q "^integrated: $(NB)" "$W/work/T-02.md"'
+fi
+
+suite_end goal-loop 143

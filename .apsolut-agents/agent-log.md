@@ -389,3 +389,11 @@ v0.14.0 shipped to main
 
 ### claude — 2026-11-20 — HOLD
 v0.15.0-edge is committed on the local branch `edge` and not pushed: it waits for the human to read it and for a real night.
+
+### claude — 2026-12-19 — guards that fail closed, one gate, planted faults (branch edge)
+- The human asked what in Rattle is usable here, then to build the recommended parts with agy (Gemini Neon) and Grok consulted. Both reviewed the design before the last decisions. CHANGELOG v0.15.0 has the list, FUTURE.md "From Rattle" what was cut or only raised.
+- Found by the reviews and confirmed in the code: a handoff with `partial` was ignored and could land (both), and work that a git hook refused to commit could read as green (Grok). Both are fixed, with scenarios 34 and 36.
+- Verified on a frozen copy of the committed scripts and tests: `tests/goal-loop.sh` 143 ok, `tests/long-night.sh` 94 ok, `tests/stress-two-lanes.sh` 4 rounds ok, `tests/planted-faults.sh` 11 of 11, `tests/gate.sh` green.
+- Real verifiers, one run each on the planted faults: agy with `gemini-4-neon-high` 5 of 5 caught, Grok 5 of 5, no false alarm on the two good changes. One run is a sample, not a rate.
+- NOT verified: a real night with these changes. Scenarios for the new refusals in `delegate.sh` and in `worktree.sh done --merge` (git status failing on the primary) were not written.
+- An upgrade can stop a night that used to start: a `forbid_added:` pattern or `protect:` path that cannot be read is now refused. `doctor.sh` names it.

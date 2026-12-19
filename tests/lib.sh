@@ -16,6 +16,29 @@ ok()   { PASSN=$((PASSN+1)); echo "  ok    $1"; }
 bad()  { FAILN=$((FAILN+1)); echo "  FAIL  $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
+# ONLY="L2 L4" runs the named scenarios of a suite that asks want()
+want() { [ -z "${ONLY:-}" ] && return 0; case " $ONLY " in *" $1 "*) return 0;; esac; return 1; }
+# a name that matches no scenario would run nothing and look as if it had passed
+only_known() { # $1 the suite's own file
+  for o in ${ONLY:-}; do
+    grep -q "^if want $o; then" "$1" || { echo "error: ONLY names '$o', and $(basename "$1") has no such scenario" >&2; exit 2; }
+  done
+}
+# The end of every suite. Green needs more than "nothing failed": something must have
+# run, and a full run must reach the floor. Raise the floor when you add checks.
+# A partial run says so on its last line, so its log cannot pass for a whole one.
+suite_end() { # $1 suite name, $2 the number of checks a full run makes at least
+  echo
+  [ -z "${KEEP:-}" ] || echo "kept fixtures:$TMPS"
+  srun=$((PASSN+FAILN)); swhy=""
+  if [ "$FAILN" -ne 0 ]; then swhy="$FAILN failed"
+  elif [ "$srun" -eq 0 ]; then swhy="no check ran"
+  elif [ -z "${ONLY:-}" ] && [ "$srun" -lt "$2" ]; then swhy="only $srun checks ran, a full run makes $2"; fi
+  if [ -n "$swhy" ] && [ -f "${T:-}/runner.out" ]; then echo "last runner output:"; tail -30 "$T/runner.out"; fi
+  echo "$1: $PASSN ok, $FAILN failed${swhy:+ — NOT GREEN: $swhy}${ONLY:+ — PARTIAL RUN, only: $ONLY}"
+  [ -z "$swhy" ]
+}
+
 # fixture repo: tracked run-tests.sh is the green check; the test repo signs nothing
 # (it is a throwaway fixture with no key; real commits stay signed)
 setup() { # $1 goal text, $2 done_cmd, $3 extra HEARTBEAT lines (optional)

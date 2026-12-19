@@ -7,3 +7,4 @@
 # idea-pipeline drafts (promote PRD.md out before committing)
 ideas/
 .apsolut/
+.claude/

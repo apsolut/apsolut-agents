@@ -21,15 +21,13 @@ _Tier: 0 (core). Last updated: 2026-07-28 by Claude._
 
 | Purpose | Command |
 |---|---|
-| Tier labels present | `grep -rLE "apsolut-agents: tier=" template --include="*.md"` → must print nothing |
-| No stale lock refs | `grep -rilE "locks/" template --include="*.md"` → only WORKTREES.md + reference/ |
-| Script smoke test | fresh repo in scratchpad → `sh install.sh <dir>` → `status.sh`, `worktree.sh spawn/done`, `session-end.sh` all exit 0 |
+| **"Green" =** | `sh tests/gate.sh` → last line starts with `gate: green`. It parses and shellchecks every script, checks tier labels, stale lock refs and instance leakage, and runs an install, refresh and wire |
+| Everything, before a release | `sh tests/gate.sh --full` (most of an hour on Windows). One suite: `sh tests/goal-loop.sh`, `long-night.sh`, `stress-two-lanes.sh 4`, `planted-faults.sh` |
+| Is a verifier any good | `VERIFIER_CMD='<a cmd_ line>' sh tests/planted-faults.sh` (seven real calls) |
 | Board regen | `sh .apsolut-agents/scripts/status.sh` |
-| No instance leakage into payload | `grep -rniE "joyci\|D:/sites\|scratchpad\|T-00[0-9]\|2026-" template/ \| grep -v "<date>" \| grep -v reference/` → must print nothing |
-| **"Green" =** | all five of the above |
 
-> Agents: **read this table before running any tool.** There is no formatter, linter,
-> or test framework here — don't invent one.
+> Agents: **read this table before running any tool.** There is no formatter or test
+> framework here — don't invent one.
 
 ## Roster
 

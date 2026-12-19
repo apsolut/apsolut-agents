@@ -86,7 +86,9 @@ wt_size() { # $1=path — POSIX du -sk, printed short. "-" when du is missing.
 }
 
 dirty_count() { # $1=worktree — .primary is expected dirt, not the agent's work
-  git -C "$1" status --porcelain 2>/dev/null | grep -v '\.apsolut-agents/\.primary' | wc -l | tr -d ' '
+  # a status that cannot be read counts as dirt: "0" would let done remove the folder
+  dcs=$(git -C "$1" status --porcelain 2>/dev/null) || { echo "warning: git status failed in $1 — counted as dirty" >&2; echo 1; return 0; }
+  printf '%s\n' "$dcs" | sed '/^$/d' | grep -v '\.apsolut-agents/\.primary' | wc -l | tr -d ' '
 }
 
 # Print one sibling. Sets nothing. Read-only.
@@ -193,7 +195,8 @@ candidate_clean() {
   [ "$(git -C "$WT" rev-parse HEAD 2>/dev/null || echo missing)" = "$MSHA" ] || return 1
   git -C "$WT" diff --quiet HEAD || return 1
   git -C "$WT" diff --cached --quiet || return 1
-  stray=$(git -C "$WT" ls-files --others --exclude-standard | grep -vxF '.apsolut-agents/.primary' || true)
+  stray=$(git -C "$WT" ls-files --others --exclude-standard) || return 1
+  stray=$(printf '%s\n' "$stray" | grep -vxF '.apsolut-agents/.primary' || true)
   [ -z "$stray" ] || return 1
   return 0
 }
@@ -545,7 +548,8 @@ done)
 
   HASH=$(git -C "$REPO" rev-parse --short "$BRANCH" 2>/dev/null || echo none)
   if [ "$MERGE" = yes ]; then
-    if [ -n "$(git -C "$REPO" status --porcelain | grep -v "^.. $(basename "$WS")/" || true)" ]; then
+    pst=$(git -C "$REPO" status --porcelain) || { echo "error: git status failed on the primary worktree — not merging" >&2; exit 1; }
+    if [ -n "$(printf '%s\n' "$pst" | grep -v "^.. $(basename "$WS")/" || true)" ]; then
       echo "error: primary worktree has uncommitted non-workspace changes — commit or stash before merging" >&2
       exit 1
     fi

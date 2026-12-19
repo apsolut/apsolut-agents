@@ -11,6 +11,7 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd); N=${1:-8}
 FAKE="$ROOT/tests/fake-agent.sh"
 okn=0; badn=0
+case "$N" in ''|*[!0-9]*|0*) echo "error: rounds must be a number above zero, not '$N'" >&2; exit 2;; esac
 
 i=0
 while [ "$i" -lt "$N" ]; do

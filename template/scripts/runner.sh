@@ -182,6 +182,18 @@ past_goal() { [ -f "$MILESTONE_F" ]; }
 # acceptance tests, the green script, CI config). HEARTBEAT applies to every night,
 # GOAL.md adds goal-specific ones. A card diff touching one is red.
 PROTECT=$(printf '%s %s' "$(cfg protect)" "$(gcfg protect)" | tr ',\t' '  ' | tr -s ' ' | sed 's/^ //; s/ $//')
+# A guard that cannot run is not a guard: refuse the night instead of finding out per card.
+if [ -n "$FORBID" ]; then
+  rrc=0; printf '\n' | grep -E -e "$FORBID" >/dev/null 2>&1 || rrc=$?
+  [ "$rrc" -le 1 ] || { echo "error: forbid_added in HEARTBEAT.md is not a valid grep -E pattern: $FORBID" >&2; exit 1; }
+fi
+if [ -n "$PROTECT" ]; then
+  set -f
+  # shellcheck disable=SC2086
+  perr=$(git -C "$REPO" diff --name-only HEAD HEAD -- $PROTECT 2>&1 >/dev/null) || {
+    echo "error: git cannot read the protect: paths (HEARTBEAT.md, GOAL.md): $PROTECT" >&2; printf '%s\n' "$perr" >&2; exit 1; }
+  set +f
+fi
 NIGHT_ID="NIGHT-$DATE"; NIGHT_CARD="$WS/work/$NIGHT_ID.md"; NIGHT_BR=""; NIGHT_WT=""; NIGHT_BASE=""
 # keep role output folders out of git in every worktree (info/exclude is shared)
 EXCL="$(git -C "$REPO" rev-parse --git-common-dir)/info/exclude"
@@ -459,7 +471,8 @@ SUM0=""
 guard_begin() { SUM0=$(ws_sum); }
 guard_end() { # $1 who → 0 clean, 1 tampered (Andon raised)
   s1=$(ws_sum)
-  [ "$SUM0" = "$s1" ] && return 0
+  # an empty sum means the files could not be read: not the same as unchanged
+  [ -n "$s1" ] && [ "$SUM0" = "$s1" ] && return 0
   what=$(printf '%s\n%s\n' "$SUM0" "$s1" | sort | uniq -u | awk '{print $3}' | sort -u | tr '\n' ' ')
   TRAIL_LANE=$AGENT sh "$WS/scripts/andon.sh" raise "tamper: $1 changed ${what}during its run" >/dev/null 2>&1 || true
   trail tamper "stopped the night" "$1 changed rule files" "$what" ANDON
@@ -468,8 +481,16 @@ guard_end() { # $1 who → 0 clean, 1 tampered (Andon raised)
 # HEAD + tracked changes. Untracked files are left out on purpose: a test run that
 # drops coverage/, a .tsbuildinfo or a sqlite file is not a read-only role editing
 # the code. restore_tree() still cleans them away.
-tree_state() { printf '%s %s' "$(git -C "$1" rev-parse HEAD 2>/dev/null)" \
-  "$(git -C "$1" status --porcelain -uno 2>/dev/null | grep -v '\.apsolut-agents' | cksum)"; }
+tree_state() {
+  tst=$(git -C "$1" status --porcelain -uno 2>/dev/null) || { printf 'unreadable'; return 0; }
+  printf '%s %s' "$(git -C "$1" rev-parse HEAD 2>/dev/null)" \
+    "$(printf '%s\n' "$tst" | grep -v '\.apsolut-agents' | sed '/^$/d' | cksum)"
+}
+# 0 = the tree is not what it was, or git could not say (twice unreadable is not "same")
+tree_moved() { # $1 worktree, $2 an earlier tree_state
+  tsn=$(tree_state "$1")
+  [ "$tsn" = unreadable ] || [ "$tsn" != "$2" ]
+}
 restore_tree() { # $1 worktree, $2 commit, $3 stray-diff file — undo a read-only role's writes
   { git -C "$1" status --porcelain; git -C "$1" diff HEAD; } > "$3" 2>/dev/null || true
   git -C "$1" reset --hard -q "$2" 2>/dev/null || true
@@ -501,19 +522,30 @@ first_token() { # $1 = ERE of allowed tokens; stdin = section lines
 }
 h_status() { md_section "$1" Status 3 | first_token 'success|partial|blocked' || true; }
 h_level() { md_section "$1" Verification 3 | first_token 'live-verified|test-verified|typecheck-only|verifier-blocked|verifier-failed|not-verified' || true; }
-# protected paths a diff touched (empty = none); $1 dir, $2 from, $3 to
+# The two guards below print what they found (nothing = clean) and return non-zero when
+# they could not look: a failed git diff or a broken pattern must never read as clean.
+# protected paths a diff touched; $1 dir, $2 from, $3 to
 protected_hits() {
   [ -n "$PROTECT" ] || return 0
   # set -f: `protect: tests/*.sh` must reach git as a pathspec, not be expanded by
   # the shell against whatever files the runner's cwd happens to hold
   set -f
   # shellcheck disable=SC2086
-  git -C "$1" diff --name-only "$2" "$3" -- $PROTECT 2>/dev/null | head -5 | tr '\n' ' '
+  phl=$(git -C "$1" diff --name-only "$2" "$3" -- $PROTECT 2>/dev/null) || { set +f; return 1; }
   set +f
+  printf '%s' "$phl" | head -5 | tr '\n' ' '
 }
 forbidden_hits() { # symptom patches on added lines; $1 dir, $2 from, $3 to
   [ -n "$FORBID" ] || return 0
-  git -C "$1" diff -U0 "$2" "$3" 2>/dev/null | grep '^+' | grep -v '^+++' | grep -E "$FORBID" | head -3 || true
+  fhd=$(git -C "$1" diff -U0 "$2" "$3" 2>/dev/null) || return 1
+  fhr=0; fho=$(printf '%s\n' "$fhd" | grep '^+' | grep -v '^+++' | grep -E -e "$FORBID" 2>/dev/null) || fhr=$?
+  [ "$fhr" -le 1 ] || return 1   # 0 = found, 1 = none, 2 = grep could not run the pattern
+  printf '%s' "$fho" | head -3
+}
+# 0 = tracked files changed, or git could not say; $1 dir
+tracked_dirty() {
+  tds=$(git -C "$1" status --porcelain -uno 2>/dev/null) || return 0
+  printf '%s\n' "$tds" | grep -v '\.apsolut-agents' | grep -q .
 }
 # $1 card -> its first risk: tag that is listed in risk_tags (nothing = not risky)
 risky_tag() {
@@ -739,8 +771,7 @@ roll_night_back() { # $1 commit
     git -C "$NIGHT_WT" reset --hard -q "$1" 2>/dev/null && break
   done
   git -C "$NIGHT_WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
-  if [ "$(git -C "$NIGHT_WT" rev-parse HEAD 2>/dev/null)" = "$1" ] && \
-     [ -z "$(git -C "$NIGHT_WT" status --porcelain -uno 2>/dev/null | grep -v '\.apsolut-agents' || true)" ]; then
+  if [ "$(git -C "$NIGHT_WT" rev-parse HEAD 2>/dev/null)" = "$1" ] && ! tracked_dirty "$NIGHT_WT"; then
     return 0
   fi
   # the files could not be put back (something holds one open). Take the branch off
@@ -779,8 +810,7 @@ setup_wt() { # $1 worktree → 0 ok
   echo "setup_cmd @ $(git -C "$1" rev-parse --short HEAD): $SETUP" > "$sf"
   run_check "$1" "$SETUP" "$sf" || return 1
   # setup may write ignored files only; tracked edits mean it is not a setup step
-  [ -z "$(git -C "$1" status --porcelain -uno | grep -v '\.apsolut-agents' || true)" ] || {
-    echo "setup_cmd changed tracked files — refusing" >> "$sf"; return 1; }
+  if tracked_dirty "$1"; then echo "setup_cmd changed tracked files (or git status failed) — refusing" >> "$sf"; return 1; fi
 }
 integrate() { # $1 id, $2 branch, $3 log, $4 card check (optional) → 0 merged, green (and checked) on the night branch
   lock .integrate || return 1
@@ -807,8 +837,8 @@ integrate() { # $1 id, $2 branch, $3 log, $4 card check (optional) → 0 merged,
   fi
   # untracked output (coverage/, .tsbuildinfo, a sqlite file) is fine; edits to
   # tracked files mean green is not a pure check
-  [ "$ok" = yes ] && [ -n "$(git -C "$NIGHT_WT" status --porcelain -uno | grep -v '\.apsolut-agents' || true)" ] && {
-    echo "GREEN RED on the night branch: green_cmd changed tracked files" >> "$3"; ok=no; }
+  [ "$ok" = yes ] && tracked_dirty "$NIGHT_WT" && {
+    echo "GREEN RED on the night branch: green_cmd changed tracked files (or git status failed)" >> "$3"; ok=no; }
   [ "$ok" = yes ] && git -C "$NIGHT_WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
   if [ "$ok" = yes ]; then
     # Accepted. The card says so first, the journal goes second, both under the
@@ -836,8 +866,10 @@ goal_met() { # 0 = the finish predicate passes on the night branch
   echo "done_cmd @ $at: $DONE_CMD" > "$WS/runs/.done-$DATE.out"
   run_check "$NIGHT_WT" "$DONE_CMD" "$WS/runs/.done-$DATE.out" || rc=$?
   # the predicate never relaxes: a night whose diff moved the judge cannot meet it
-  ph=$(protected_hits "$NIGHT_WT" "${NIGHT_BASE:-$at}" "$at")
-  if [ -n "$ph" ]; then
+  if ! ph=$(protected_hits "$NIGHT_WT" "${NIGHT_BASE:-$at}" "$at"); then
+    echo "could not compare the protected paths (git diff failed) — a pass would not count" >> "$WS/runs/.done-$DATE.out"
+    [ "$rc" -eq 0 ] && rc=97
+  elif [ -n "$ph" ]; then
     echo "protected paths changed on the night branch ($ph) — a pass would not count" >> "$WS/runs/.done-$DATE.out"
     [ "$rc" -eq 0 ] && rc=98
   fi
@@ -1404,7 +1436,7 @@ finish() { # $1 reason, $2 exit code
     guard_end "reviewer $REVIEWER" || true
     if throttled "$WS/runs/.review-$DATE.out" "$rrc"; then bench "$REVIEWER" "$WS/runs/.review-$DATE.out" "the reviewer's CLI is out of quota or throttled"; fi
     collect "$APW" "$AP"
-    [ -n "$at" ] && [ "$(tree_state "$RD")" != "$st0" ] && restore_tree "$RD" "$at" "$WS/runs/.review-$DATE.stray.diff"
+    [ -n "$at" ] && tree_moved "$RD" "$st0" && restore_tree "$RD" "$at" "$WS/runs/.review-$DATE.stray.diff"
     if [ -n "$RSNAP" ]; then git -C "$NIGHT_WT" worktree remove --force "$RSNAP" >/dev/null 2>&1 || rm -rf "${RSNAP:?}" 2>/dev/null || true; fi
     if [ -s "$AP" ]; then
       { echo; cat "$AP" 2>/dev/null || true; } >> "$REPORT"
@@ -1491,7 +1523,8 @@ sign_why() { sgw=$(grep -v '^$' "$WS/runs/.sign-probe.out" 2>/dev/null | head -1
 salvage_reset() { # $1 ref suffix: refs/apsolut/attempts/<id>-<n>-<suffix>
   if [ -n "$(git -C "$WT" status --porcelain | grep -v '\.apsolut-agents' || true)" ]; then
     git -C "$WT" add -A -- ':!.apsolut-agents' 2>/dev/null || git -C "$WT" add -A
-    timeout -k 10 "$GIT_MAX" git -C "$WT" commit -q -m "$ID: salvaged before throttle backoff (attempt $N)" || true
+    timeout -k 10 "$GIT_MAX" git -C "$WT" commit -q -m "$ID: salvaged before throttle backoff (attempt $N)" || \
+      git -C "$WT" diff --cached "$PRE" > "$WS/runs/$ID-attempt$N.uncommitted.diff" 2>/dev/null || true
   fi
   [ "$(git -C "$WT" rev-parse HEAD)" != "$PRE" ] && git -C "$WT" update-ref "refs/apsolut/attempts/$ID-$N-$1" HEAD 2>/dev/null || true
   git -C "$WT" reset --hard -q "$PRE" 2>/dev/null || true
@@ -1718,7 +1751,7 @@ while :; do
         fi
         git -C "$WT" reset --hard -q "$jp" 2>/dev/null || true
         git -C "$WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
-        if [ "$(git -C "$WT" rev-parse HEAD)" != "$jp" ] || [ -n "$(git -C "$WT" status --porcelain -uno | grep -v '\.apsolut-agents' || true)" ]; then
+        if [ "$(git -C "$WT" rev-parse HEAD)" != "$jp" ] || tracked_dirty "$WT"; then
           # not clean: an attempt started here would be judged on the wrong tree. The
           # marker stays, so the card restarts properly once it is set to waiting.
           tick "blocked $ID (harness): its worktree could not be put back after an interrupted attempt"
@@ -1765,11 +1798,18 @@ while :; do
   # card is done or the check proves nothing; either way no model should run.
   if [ -n "$CHK" ]; then
     echo "check @ $PRE (must FAIL before the change): $CHK" > "$WS/runs/$ID-check-pre.out"
-    if run_check "$WT" "$CHK" "$WS/runs/$ID-check-pre.out"; then
+    # 126 and 127 count as red: "sh t_new.sh" on a file the card has yet to write exits
+    # 127. A check cut off by the clock does not: it never said no.
+    cwhy=""; crc=0; run_check "$WT" "$CHK" "$WS/runs/$ID-check-pre.out" || crc=$?
+    case "$crc" in
+      0) cwhy="already passes before any change"; cfix="a check that fails until the card is done, or close the card" ;;
+      124|137) cwhy="timed out after ${CHECK_MIN}m before any change, so it proves nothing"; cfix="a check that ends inside check_timeout_minutes" ;;
+    esac
+    if [ -n "$cwhy" ]; then
       git -C "$WT" reset --hard -q "$PRE"; git -C "$WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
       fm_set "$CARD" status blocked; fm_set "$CARD" updated "$DATE"; rm -f "$CARDSNAP"
-      printf '\nAttempted: claim by runner, night %s\nFailed because: check: already passes before any change (runs/%s-check-pre.out)\nBlocked by: rule\nWould unblock: a check that fails until the card is done, or close the card\n' "$DATE" "$ID" >> "$CARD"
-      trail claim "refused $ID" "its check: passes before any change, so it proves nothing" "runs/$ID-check-pre.out" blocked
+      printf '\nAttempted: claim by runner, night %s\nFailed because: check: %s (runs/%s-check-pre.out)\nBlocked by: rule\nWould unblock: %s\n' "$DATE" "$cwhy" "$ID" "$cfix" >> "$CARD"
+      trail claim "refused $ID" "its check: $cwhy" "runs/$ID-check-pre.out" blocked
       release; continue
     fi
     git -C "$WT" reset --hard -q "$PRE"; git -C "$WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
@@ -1795,7 +1835,7 @@ while :; do
     # advice is optional: a throttled advisor is set aside, and the retry goes on without it
     if throttled "$WS/runs/$ID-advice$N.out" "$arc"; then bench "$ADVISOR" "$WS/runs/$ID-advice$N.out" "the advisor's CLI is out of quota or throttled"; fi
     collect "$APW" "$AP"
-    [ "$(tree_state "$WT")" != "$st0" ] && restore_tree "$WT" "$PRE" "$WS/runs/$ID-advice$N.stray.diff"
+    tree_moved "$WT" "$st0" && restore_tree "$WT" "$PRE" "$WS/runs/$ID-advice$N.stray.diff"
     if [ -s "$AP" ]; then
       ADVICE=$(head -60 "$AP")
       trail advise "advisor $ADVISOR read the failure of $ID" "retry gets a second model's diagnosis" "runs/handoffs/$ID-advice$N.md" advised
@@ -1878,9 +1918,12 @@ while :; do
   NOWBR=$(git -C "$WT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
   [ "$NOWBR" = "$BR" ] || { RC=97; echo "runner: branch assert failed ($NOWBR != $BR)" >> "$OUT"; }
 
-  if [ -n "$(git -C "$WT" status --porcelain | grep -v '\.apsolut-agents' || true)" ]; then
+  LEFTOVER=no
+  if ! wst=$(git -C "$WT" status --porcelain); then LEFTOVER=yes
+  elif [ -n "$(printf '%s\n' "$wst" | grep -v '\.apsolut-agents' || true)" ]; then
     git -C "$WT" add -A -- ':!.apsolut-agents' 2>/dev/null || git -C "$WT" add -A
-    timeout -k 10 "$GIT_MAX" git -C "$WT" commit -q -m "$ID: uncommitted work salvaged by runner (attempt $N)" >> "$OUT" 2>&1 || { sign_ok || SIGNLOST=yes; }
+    timeout -k 10 "$GIT_MAX" git -C "$WT" commit -q -m "$ID: uncommitted work salvaged by runner (attempt $N)" >> "$OUT" 2>&1 || {
+      if sign_ok; then LEFTOVER=yes; else SIGNLOST=yes; fi; }
   fi
   if [ "${SIGNLOST:-no}" = yes ]; then
     SIGNLOST=no
@@ -1953,17 +1996,36 @@ while :; do
     BY=cli; red "${fmode:-the agent CLI exited $RC}"
     release; continue
   fi
+  # The checks below judge the files, and a merge takes the commit. Work a hook refused
+  # to commit would turn the files green and never land.
+  if [ "$LEFTOVER" = yes ]; then
+    git -C "$WT" diff --cached "$PRE" > "$WS/runs/$ID-attempt$N.uncommitted.diff" 2>/dev/null || true
+    BY=rule; red "its uncommitted work could not be committed (a git hook? see the last output); kept in runs/$ID-attempt$N.uncommitted.diff"
+    release; continue
+  fi
+  # A worker that says it did part of the card is believed: green checks on half a card
+  # must not land it. The work is pinned and the retry reads what was left open.
+  if [ "$HSTAT" = partial ]; then
+    red "the agent says the card is only partly done: $(md_body "$HF" Notes 1)"
+    release; continue
+  fi
   if ! run_check "$WT" "$GREEN" "$OUT"; then
     red "green_cmd red at $(git -C "$WT" rev-parse --short HEAD)"
     release; continue
   fi
   # the judge is not the worker's to edit, and symptom patches are not fixes
-  ph=$(protected_hits "$WT" "$PRE" HEAD)
+  if ! ph=$(protected_hits "$WT" "$PRE" HEAD); then
+    BY=rule; red "could not compare the protected paths (git diff failed) — not counted as clean"
+    release; continue
+  fi
   if [ -n "$ph" ]; then
     BY=rule; red "changed protected path(s): $ph — the checks are not the worker's to edit"
     release; continue
   fi
-  fh=$(forbidden_hits "$WT" "$PRE" HEAD)
+  if ! fh=$(forbidden_hits "$WT" "$PRE" HEAD); then
+    BY=rule; red "could not look for forbidden patches (git diff or forbid_added failed) — not counted as clean"
+    release; continue
+  fi
   if [ -n "$fh" ]; then
     BY=rule; red "added a forbidden symptom patch (forbid_added): $(printf '%s' "$fh" | head -1 | cut -c1-140)"
     release; continue
@@ -1972,12 +2034,18 @@ while :; do
   CHECKED=no
   if [ -n "$CHK" ]; then
     echo "check @ $(git -C "$WT" rev-parse HEAD) (must PASS after the change): $CHK" >> "$OUT"
-    if ! run_check "$WT" "$CHK" "$OUT"; then
-      red "check: still red after the change ($CHK)"
+    crc=0; run_check "$WT" "$CHK" "$OUT" || crc=$?
+    if [ "$crc" -ne 0 ]; then
+      case "$crc" in
+        124|137) red "check: timed out after ${CHECK_MIN}m, so it proved nothing ($CHK)" ;;
+        126|127) red "check: could not run (exit $crc: a missing file or command) ($CHK)" ;;
+        *) red "check: still red after the change ($CHK)" ;;
+      esac
       release; continue
     fi
-    [ -z "$(git -C "$WT" status --porcelain -uno | grep -v '\.apsolut-agents' || true)" ] || {
-      BY=rule; red "check: changed tracked files — a check must not edit"; release; continue; }
+    if tracked_dirty "$WT"; then
+      BY=rule; red "check: changed tracked files — a check must not edit"; release; continue
+    fi
     CHECKED=yes
   fi
   trail card "green $ID attempt $N" "$( [ "$CHECKED" = yes ] && echo "green_cmd and check: decide" || echo "green_cmd decides"), not the agent's claim" "runs/$(basename "$OUT") @ $(git -C "$WT" rev-parse --short HEAD)" "green (self: ${VSELF:-none}, handoff: ${HSTAT:-none})"
@@ -2036,7 +2104,7 @@ while :; do
         rm -rf "$SCRW" 2>/dev/null || true
       fi
       vedit=no
-      if [ "$(tree_state "$WT")" != "$st0" ]; then
+      if tree_moved "$WT" "$st0"; then
         restore_tree "$WT" "$HEADC" "$WS/runs/$ID-verify$N.stray.diff"; vedit=yes
       fi
       git -C "$WT" clean -fdq -e .apsolut-agents 2>/dev/null || true

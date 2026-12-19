@@ -10,7 +10,7 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 RUNNER="$ROOT/template/scripts/runner.sh"
-want() { [ -z "${ONLY:-}" ] && return 0; case " $ONLY " in *" $1 "*) return 0;; esac; return 1; }
+only_known "$0"
 hb() { sed -i "$1" "$W/HEARTBEAT.md"; }
 TR() { echo "$W/runs/trail-$(D).tsv"; }
 RP() { echo "$W/runs/night-$(D).md"; }
@@ -322,7 +322,4 @@ check "the decision is in the report as a question, once" 'grep -q "Question fro
 check "nothing was built on the guess" '! git -C "$R" cat-file -e "$(NB):d.txt" 2>/dev/null'
 fi
 
-echo
-echo "long-night: $PASSN ok, $FAILN failed"
-[ -z "${KEEP:-}" ] || echo "kept fixtures:$TMPS"
-[ "$FAILN" -eq 0 ] || { echo "last runner output:"; tail -30 "$T/runner.out" 2>/dev/null || true; exit 1; }
+suite_end long-night 94

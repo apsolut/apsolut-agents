@@ -68,8 +68,34 @@ in one project, run `sh install.sh <project> --refresh` from an `edge` checkout.
   the night mode, and warns about mode `free` with no `research_agent`.
 - `tests/long-night.sh` (`ONLY="L2 L4"` runs the named scenarios) and `tests/lib.sh`,
   the fixture helpers both suites share.
+- `tests/gate.sh`: what "green" means for this repo, in one script that CI runs too.
+  `--full` adds the four suites. Its last line names what did not run.
+- `tests/planted-faults.sh`: eleven prepared changes to one small project, nine of
+  them wrong, each with the same confident handoff. `planted-faults.tsv` says which
+  guard has to catch which. CI holds the script guards to it. With `VERIFIER_CMD` it
+  scores a real verifier on the ones no script can see.
+- `NIGHTSHIFT.md`: "What a green night proves, and what it does not".
+
+### Fixed
+- **Guards that could not look read as clean.** With a broken `forbid_added:` pattern,
+  or a `git diff` or `git status` that failed, the checks for protected paths,
+  forbidden patches, changed files and the tamper canary passed. They now fail.
+  `worktree.sh done` counted an unreadable worktree as clean and could remove it.
+  `delegate.sh` could report green for work that was never committed.
+- **A `check:` that timed out before the change counted as red,** and so as proof that
+  the test was real. It now blocks the card. After the change, a check that timed out
+  or could not run says so in the reason.
+- **Work a git hook refused to commit could read as green.** The checks ran on the files
+  and the commit did not have them. The attempt is now red and the work is kept.
+- **`partial` was ignored.** A worker could report half a card and have it land. It is
+  now a red attempt.
+- The test suites: an unknown `ONLY=` name, a run with no checks and a full run with
+  fewer checks than expected ended in success. They fail, and a partial run says so.
 
 ### Changed
+- **An upgrade can stop a night that used to start.** A `forbid_added:` pattern or a
+  `protect:` path that git or grep cannot read was skipped in silence and is now
+  refused at the start. Run `doctor.sh` after upgrading: it names the line.
 - **The preflight probe needs a tool call.** It used to ask for the word `ok`. It now
   asks the CLI to read a file and reply with the word in it. A CLI whose tools all
   fail (on 2026-11-14 a hook answered every tool call with invalid JSON) is refused

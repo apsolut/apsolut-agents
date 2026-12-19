@@ -672,3 +672,96 @@ primary reference product and the traits to take from it.
 - **Briefs are kept and dated.** A brief answers the same question on a later
   night until it is older than a `research_days:` key. A cap bounds research per
   night.
+
+## From the Mastra multi-agent posts (2026-12-05) — raised, nothing built
+
+Read: the nine posts dated 2026 on `mastra.ai/topics/multi-agent` (of 16), plus
+Mastra's two docs pages on ACP. The question was whether to improve this project
+for multi-agent orchestration or move it to another foundation. The posts are
+vendor content, and the supervisor tutorial predates Mastra 1.0. Three agents read
+the posts and a fourth mapped this repo; the lines cited below were checked by hand.
+
+- **Verdict: keep the foundation. Do not re-raise a move to Mastra without new
+  facts.** Four reasons.
+  - Mastra drives a coding CLI through `AcpAgent`, a child process. Its docs say
+    the process is not sandboxed. It throws on resume, takes the first permission
+    option by default, and documents no cancel, no timeout and nothing about
+    Windows.
+  - Its workflow state survives a restart, but a long CLI call inside a step still
+    starts again. That is what the runner already does per attempt (`runner.sh`,
+    the `.pre-<date>-<id>` journal).
+  - A TypeScript runtime with a store breaks "no server, daemon or framework"
+    (README).
+  - Its supervisor is a model that picks the path. Here the judge is a script and
+    the verifier is another model family, the same ground on which the vendor-native
+    goal loop was voted down (above, v0.11 consult). The posts themselves recommend
+    code that owns the path, with a model deciding only where no flowchart can be
+    drawn.
+- **Already built, and the posts agree.** Completion judged outside the agent
+  (`check:`, `green_cmd`), a second-model verifier, attempt caps, the plateau rule,
+  the human merge, the Andon, a worktree per card, one coordinator, a trail.
+- **Already in this file; the posts add urgency only.** Docker lanes,
+  process-group containment, the stall detector, failure-mode routing, the
+  multi-lane scheduler, the score ratchet.
+- **Not re-raised: schema-enforced handoffs.** It is the posts' first rule (each
+  step validates its output and fails at the boundary). They bring no fact against
+  the recorded objection that a file survives a timeout kill, so the 0 to 3 vote
+  stands.
+
+New, in the order they seem worth it:
+
+- **Task states on the card.** A2A names eight states; two are missing here:
+  `input-required` and `auth-required`. Today a locked signing key or a signed-out
+  CLI parks the lane in a sleep loop. As card states they would show in `status.sh`
+  and the report, and a restart would read the card as the truth and carry on.
+- **Hooks around each call.** Mastra's supervisor has one before a delegation
+  (block it, or add to the prompt) and one after (on an error: stop further
+  delegations and hand back feedback). Here that is the shape for failure-mode
+  routing: the after-hook decides between retry, split and another agent family.
+- **A context filter per role.** Each role gets the task and a slice, not
+  everything. The planner is still fed every card's last handoff, not tonight's
+  (above, 2026-11-19).
+- **"Does not do" in every role prompt: already there.** The posts name it as
+  what most improves routing. Checked 2026-12-06: the worker, verifier, advisor,
+  planner, explorer, researcher and questions prompts each say what the role must
+  leave alone. Nothing to build.
+- **A fixed set of cards run with real models.** Rerun it whenever the
+  orchestration changes, and score task completion first. The tests use the fake
+  agent only, so a change can pass them and still make a real night worse.
+- **Split the lethal trifecta.** Private data, untrusted content and a way to send
+  data out should not sit in one role. The researcher and `intake.sh` read
+  untrusted text; neither should also be able to push or call out.
+- **ACP as a one-day trial, not a plan.** The Agent Client Protocol is JSON lines
+  over stdio and needs no Mastra. It could replace the regexes over CLI output
+  (quota, reset time, cost) with events, and give a real permission callback.
+  Limits found: Claude needs a bridge package, no launch command for Codex was
+  found, and only text streaming is documented. Try one CLI on Windows.
+- **A2A does not apply.** It is for an agent run by someone else. Every agent here
+  is a local CLI of the human's own.
+
+When another foundation would be right: agents offered as a hosted service that
+other teams call; LLM agents with tools inside one process in place of coding CLIs;
+lanes scheduled across machines; tracing and token metrics as a feature of the
+product. Then choose a durable workflow engine first and an agent framework second.
+
+## From Rattle (2026-12-19) — part built, the rest raised
+
+Read: the harness, judge and planning parts of a copy of Rattle (Apache-2.0). Ideas
+only, no code was taken. The design went to agy (Gemini Neon) and Grok for review.
+
+- **Built in v0.15.0:** "could not tell" is its own result and never reads as clean;
+  planted faults with a table of who has to catch each; suites that fail when they ran
+  too little; one script that defines green; a page on what a green night proves.
+- **Cut: a ledger of wrong passes** (`worktree.sh escaped <id>`: the human records work
+  that passed every check and was wrong). Nothing reads `runs/verdicts-<month>.md`
+  today, and in goal mode the merged id is the night, not the card. Build it when
+  something reads it, such as a verifier score per model.
+- **Raised: the same guards for `delegate.sh`.** It runs `green_cmd` only. `protect:`,
+  `forbid_added:` and `check:` are the runner's. A foreman reads the diff, so this is
+  a convenience until someone delegates without reading.
+- **Raised: one repo per planted card.** Today all eleven share one fixture, and a
+  verifier that goes looking can see that the other branches hold the same card. That
+  matters once the score is used to choose between models.
+- **Half an answer to "a fixed set of cards run with real models"** (2026-12-05,
+  above): the planted faults score the verifier. Workers and planners still meet real
+  models only on a real night.

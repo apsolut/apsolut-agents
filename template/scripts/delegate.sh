@@ -390,7 +390,10 @@ $(cat "$CARD")"
     case "$GREEN" in
       ''|*"SET green_cmd"*) VERDICT=unverified ;;
       *) echo "green_cmd @ $(git -C "$WT" rev-parse HEAD)" >> "$OUT"
-         if ( cd "$WT" && sh -c "$GREEN" ) >> "$OUT" 2>&1; then VERDICT=green; fi ;;
+         # green is said of a commit: work that could not be committed is not in it
+         if ! gst=$(git -C "$WT" status --porcelain) || [ -n "$(printf '%s\n' "$gst" | grep -v '\.apsolut-agents' || true)" ]; then
+           echo "GREEN RED: the worktree still holds work that could not be committed (or git status failed)" >> "$OUT"
+         elif ( cd "$WT" && sh -c "$GREEN" ) >> "$OUT" 2>&1; then VERDICT=green; fi ;;
     esac
   fi
   NCOMMITS=$(git -C "$WT" rev-list --count "$PRE..HEAD" 2>/dev/null || echo 0)

@@ -85,6 +85,27 @@ else
       esac ;;
     esac
   done
+  # the two guards on a card's diff: a pattern or a path that cannot be read guards nothing
+  if grep -q '^forbid_added:' "$HB"; then
+    FB=$(cfg forbid_added); frc=0
+    if [ -z "$FB" ]; then note "forbid_added is empty — symptom patches (.skip, @ts-ignore, ...) are not refused"
+    else
+      printf '\n' | grep -E -e "$FB" >/dev/null 2>&1 || frc=$?
+      case "$frc" in
+        0) fail "forbid_added matches an empty line, so every attempt would be red: $FB";;
+        1) ok "forbid_added is a valid pattern";;
+        *) fail "forbid_added is not a valid grep -E pattern — runner.sh refuses to start: $FB";;
+      esac
+    fi
+  fi
+  PRT=$(printf '%s %s' "$(cfg protect)" "$([ -f "$WS/GOAL.md" ] && sed -n 's/^protect:[[:space:]]*//p' "$WS/GOAL.md" | head -1 | tr -d '\r')" | tr ',\t' '  ')
+  if [ -n "$(printf '%s' "$PRT" | tr -d ' ')" ]; then
+    set -f
+    # shellcheck disable=SC2086
+    if git -C "$REPO" diff --name-only HEAD HEAD -- $PRT >/dev/null 2>&1; then ok "protect: paths can be read by git"
+    else fail "git cannot read the protect: paths — runner.sh refuses to start: $PRT"; fi
+    set +f
+  fi
   # spend caps are optional and off by default: on when one of the three keys is a
   # number above zero
   for k in night_budget_usd delegate_budget_usd call_budget_usd; do
@@ -240,6 +261,7 @@ else
     drc=0; ( cd "$DW" && timeout 600 sh -c "$DONE_CMD" ) > "$TMPD/done.out" 2>&1 || drc=$?
     case "$drc" in
       0) fail "done_cmd already PASSES on HEAD — the night would end at the first empty board with nothing done";;
+      124|137) fail "done_cmd did not finish within 10 minutes (or was killed, exit $drc) — that is neither met nor red";;
       126|127) fail "done_cmd cannot run in a pristine worktree (exit $drc) — untracked script or missing tool?"
                command tail -5 "$TMPD/done.out" | sed 's/^/        /';;
       *) ok "done_cmd runs in a pristine worktree and is red now (exit $drc) — something to drive toward";;
