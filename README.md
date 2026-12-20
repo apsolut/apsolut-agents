@@ -14,7 +14,8 @@ Runs with:
 A drop-in folder of markdown and small shell scripts that lets the coding CLIs you
 already have (Claude Code, Codex, Grok, Antigravity, …) work **one repo** together:
 unattended through the night, or side by side during the day. A second model checks
-every change before it counts. Nothing lands on your default branch until you merge it.
+every change before it counts. Nothing lands on your default branch until you merge it,
+or the agent you are working with does after reading the diff.
 
 No server, no daemon, no framework. Markdown + git + POSIX sh (Git Bash on Windows).
 
@@ -193,9 +194,9 @@ npx degit apsolut/apsolut-agents/template .apsolut-agents   # payload only, no r
 `CLAUDE-SNIPPET.md` between `<!-- apsolut-agents:begin -->` and
 `<!-- apsolut-agents:end -->`. It never rewrites or reorders existing content, and
 it skips the file entirely if the begin marker is already there — so re-running is
-safe. It wires `CLAUDE.md` and `AGENTS.md`, whichever exist. If neither does, it
-creates `CLAUDE.md` only. Codex looks for `AGENTS.md`, so if you use it, run
-`touch CLAUDE.md AGENTS.md` before `--wire` and both get the block.
+safe. Codex and Antigravity read `AGENTS.md`, so it adds that file if you have only a
+`CLAUDE.md`. It never adds a `CLAUDE.md` beside an `AGENTS.md` that stands alone, and
+where one file imports the other, the block is written once.
 Omit `--wire` and you can paste the block yourself.
 
 **No-exec install (sandboxed agents, restrictive permission policies):** the
@@ -240,10 +241,11 @@ The log and state never fork — that's the whole trick. Spec: [`template/WORKTR
 
 Any agent in the roster can run any other agent's CLI as a subordinate worker and stay
 in charge of it — Claude driving Grok, Grok driving Claude, either driving Codex or
-Gemini. Symmetric by design.
+Antigravity. Symmetric by design: the session you sit in can be any of them
+([what each one needs](template/DELEGATION.md#0-your-cli-as-the-main-agent)).
 
 ```
-sh .apsolut-agents/scripts/delegate.sh run grok T-014 --detach   # dispatch headless
+sh .apsolut-agents/scripts/delegate.sh run grok T-014            # dispatch and wait (--detach: don't)
 sh .apsolut-agents/scripts/delegate.sh status                    # who's running, spend
 sh .apsolut-agents/scripts/delegate.sh tail T-014                # live progress
 sh .apsolut-agents/scripts/delegate.sh run grok T-014 --note "…" # correction round
@@ -254,8 +256,8 @@ Delegates run with whatever permission posture you put in `HEARTBEAT.md` — inc
 fully bypassed approvals, which is what makes headless rounds work at all. What keeps
 that safe is structural, not a prompt: a delegate lives in its own worktree, its
 remote push URL is sealed at spawn (`no_push://refused`, that worktree only), it
-cannot merge, cannot write to the coordination folder, and cannot spawn delegates
-of its own (depth cap). Do not put `claude --bare` on a `cmd_` line in
+is told not to write to the coordination folder, and the scripts refuse it when it tries
+to land a branch or to spawn delegates of its own. Do not put `claude --bare` on a `cmd_` line in
 `HEARTBEAT.md`: that flag ignores the signed-in account, so the delegate reports
 "Not logged in" while your own terminal is signed in. Every round is one unmerged branch and one `git diff` away from
 being discarded. Rounds and fan-out are capped, and daily spend can be; agents can't

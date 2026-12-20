@@ -3,18 +3,22 @@
 # SPDX-License-Identifier: MIT — (c) 2026 Aleksandar Perisic (apsolut) — https://github.com/apsolut/apsolut-agents
 # worktree.sh spawn <agent> <task-id> [--base <ref>] — isolated checkout + branch for an agent
 # worktree.sh review [task-id] — read-only morning packet (never deletes)
-# worktree.sh done  <task-id> [--merge [--upto <n|goal|ref>]|--jar|--reject <reason>] — human cleanup
+# worktree.sh done  <task-id> [--merge [--upto <n|goal|ref>]|--jar|--reject <reason>] — land or clean up
 #   --merge --upto lands a night up to a checkpoint (its number), the milestone where the
 #   finish check first passed (goal), or any commit on the branch. The branch and its
 #   worktree are kept: what came after is still there to review (v0.15).
 # worktree.sh list — worktree table
+# worktree.sh include <dir> — copy the worktree_include files into a worktree (spawn does it)
+# worktree.sh where — the folder new worktrees go to (worktree_dir in HEARTBEAT.md)
 # See WORKTREES.md. Run from the primary worktree (spawn/done/review refuse elsewhere).
-# Agents never call done. Plain done refuses a dirty tree. --jar and --reject are
-# human flags: they archive runs/evidence/<id>/ first, then remove.
+# Who may call done: the human, and the main agent while the human is there, after it
+# read the diff. Never a helper (delegate) or a night worker: done refuses them.
+# Plain done refuses a dirty tree. --jar and --reject are human flags: they archive
+# runs/evidence/<id>/ first, then remove.
 set -eu
 
 usage() {
-  echo "usage: worktree.sh spawn <agent> <task-id> [--base <ref>] | review [task-id] | list" >&2
+  echo "usage: worktree.sh spawn <agent> <task-id> [--base <ref>] | review [task-id] | list | where" >&2
   echo "       worktree.sh done <task-id> [--merge [--upto <n|goal|ref>]] [--jar] [--reject <reason>]" >&2
   exit 2
 }
@@ -68,6 +72,58 @@ seal_push() { # $1=worktree abs path
   if [ "$sealed" -eq 0 ]; then
     echo "no-push: no remotes — nothing to seal"
   fi
+}
+
+# The folder new worktrees go to: worktree_dir in HEARTBEAT.md, relative to the project
+# or a full path. Empty = next to the project, as before v0.16.0. Prints it, or refuses.
+# Creates nothing. Each card keeps its own path, so open worktrees survive a change.
+wt_root() {
+  wtd=$(sed -n 's/^worktree_dir:[[:space:]]*//p' "$WS/HEARTBEAT.md" 2>/dev/null | head -1 | tr -d '\r' | tr '\\' '/' | sed 's/[[:space:]]*$//')
+  case "$wtd" in
+    '') echo "$REPO/.."; return 0 ;;
+    *'#'*) echo "error: worktree_dir: '$wtd' — put the comment on its own line" >&2; return 1 ;;
+    '~'|'~/'*) wtr="$HOME${wtd#?}" ;;
+    [A-Za-z]:/*) wtr=$wtd
+      [ -d "${wtd%%:*}:/" ] || { echo "error: worktree_dir: '$wtd' — there is no drive ${wtd%%:*}: here" >&2; return 1; } ;;
+    [A-Za-z]:*) echo "error: worktree_dir: '$wtd' — write a full path, like D:/dev/_worktrees" >&2; return 1 ;;
+    /*) wtr=$wtd ;;
+    *) wtr="$REPO/$wtd" ;;
+  esac
+  # inside the project every search, test run and linter would see each file twice.
+  # The folder may not exist yet, so start from the nearest one that does.
+  wtp=$wtr
+  while [ ! -d "$wtp" ]; do wtp=$(dirname "$wtp"); done
+  wtp=$(cd "$wtp" && pwd -P)
+  while :; do
+    if [ "$wtp" -ef "$REPO" ]; then
+      echo "error: worktree_dir: '$wtd' is inside the project — use a folder outside it, like ../_worktrees" >&2; return 1
+    fi
+    wtu=$(dirname "$wtp"); [ "$wtu" != "$wtp" ] || break; wtp=$wtu
+  done
+  echo "$wtr"
+}
+
+# worktree_include in HEARTBEAT.md names a list (gitignore syntax) of private files, like
+# .env, that a new worktree gets a copy of. Empty = off. Prints the list's path, or refuses.
+include_list() {
+  inc=$(sed -n 's/^worktree_include:[[:space:]]*//p' "$WS/HEARTBEAT.md" 2>/dev/null | head -1 | tr -d '\r' | sed 's/[[:space:]]*$//')
+  [ -n "$inc" ] || return 0
+  [ -f "$REPO/$inc" ] || { echo "error: worktree_include: '$inc' — no such file in the project" >&2; return 1; }
+  echo "$REPO/$inc"
+}
+# Copies only what git ignores in the worktree too: those files cannot get into a commit.
+copy_included() { # $1=worktree. Prints the names, never what is in them.
+  list=$(include_list) || return 1
+  [ -n "$list" ] || return 0
+  git -C "$REPO" -c core.quotePath=false ls-files --others --ignored --exclude-from="$list" | while IFS= read -r f; do
+    case "$f" in .apsolut-agents/*|.apsolut-out/*) continue ;; esac
+    { [ -f "$REPO/$f" ] && [ ! -e "$1/$f" ]; } || continue
+    if ! git -C "$1" check-ignore -q -- "$f"; then
+      echo "not copied, git does not ignore it: $f" >&2; continue
+    fi
+    if mkdir -p "$(dirname "$1/$f")" && cp -pP "$REPO/$f" "$1/$f"; then echo "copied: $f"
+    else echo "warning: could not copy $f" >&2; fi
+  done
 }
 
 wt_size() { # $1=path — POSIX du -sk, printed short. "-" when du is missing.
@@ -375,7 +431,11 @@ spawn)
     git -C "$REPO" rev-parse --verify --quiet "$BASE^{commit}" >/dev/null || { echo "error: --base '$BASE' is not a commit" >&2; exit 1; }
   fi
   BRANCH="agent/$AGENT/$ID"
-  WT="$REPO/../$NAME-wt-$AGENT-$ID"
+  # before the card is touched: a bad worktree_dir leaves everything as it was
+  WTROOT=$(wt_root) || exit 1
+  include_list >/dev/null || exit 1
+  mkdir -p "$WTROOT" || { echo "error: cannot create worktree_dir: $WTROOT" >&2; exit 1; }
+  WT="$WTROOT/$NAME-wt-$AGENT-$ID"
   WORK="$WS/work/$ID.md"
 
   if [ ! -f "$WORK" ]; then
@@ -399,6 +459,7 @@ spawn)
   fm_set "$WORK" branch "$BRANCH"
   fm_set "$WORK" worktree "$WTABS"
   seal_push "$WTABS"
+  copy_included "$WTABS"
 
   if [ -d "$WTABS/.apsolut-agents" ]; then
     printf '%s\n' "$WS" > "$WTABS/.apsolut-agents/.primary"
@@ -473,6 +534,14 @@ review)
   ;;
 
 done)
+  # whoever wrote a branch does not land it. The depth variable marks a helper; the
+  # folder catches one whose CLI did not pass the variable on.
+  case "${APSOLUT_AGENT_DEPTH:-0}" in 0) ;; *)
+    echo "error: done is refused for a helper — leave the branch, the agent or person who gave you the card lands it" >&2; exit 1 ;;
+  esac
+  case "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")" in "$NAME"-wt-*)
+    echo "error: done is refused from a helper's worktree — run it from $REPO" >&2; exit 1 ;;
+  esac
   [ $# -ge 1 ] || usage
   ID=$1; shift
   MERGE=no; JAR=no; REJECT=""; UPTO=""; UPSHA=""
@@ -613,6 +682,17 @@ done)
   printf '\n### worktree.sh — %s\n- %s: %s → %s (%s)%s\n' "$TODAY" "$LOGACT" "$BRANCH" \
     "$(git -C "$REPO" rev-parse --abbrev-ref HEAD)" "$HASH" "$LOGNOTE" >> "$LOG"
   sh "$WS/scripts/status.sh"
+  ;;
+
+include)
+  { [ $# -eq 1 ] && [ -d "$1" ]; } || usage
+  copy_included "$1"
+  ;;
+
+where)
+  WTROOT=$(wt_root) || exit 1
+  include_list >/dev/null || exit 1
+  if [ -d "$WTROOT" ]; then (cd "$WTROOT" && pwd -P); else echo "$WTROOT"; fi
   ;;
 
 list)

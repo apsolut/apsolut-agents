@@ -28,10 +28,15 @@ REPO=$(git -C "$WS" rev-parse --show-toplevel)
 LOG="$WS/agent-log.md"
 TODAY=$(date +%Y-%m-%d)
 
-# 1. Token heading: append one if the last heading in the log doesn't carry a token.
-LAST=$(grep '^### ' "$LOG" | tail -1 || true)
-case "$LAST" in
-  *PUSHED*|*HOLD*|*FAILED*)
+# 1. Token heading: append one unless the last heading is this agent's own, from today,
+#    with this token. Another agent's heading (or the example in a fresh log) is not
+#    ours, and a summary that is not in the log yet is a new session.
+LAST=$(grep '^### ' "$LOG" | tail -1 | tr -d '\r' || true)
+OWN=$(printf '%s\n' "$LAST" | awk -v a="$AGENT" -v d="$TODAY" -v t="$TOKEN" \
+  '{ if (index(tolower($0) " ", "### " tolower(a) " ") == 1 && index($0, d) && index($0, t)) print "yes" }')
+if [ "$OWN" = yes ] && [ -n "$SUMMARY" ]; then tr -d '\r' < "$LOG" | grep -qxF -e "$SUMMARY" || OWN=no; fi
+case "$OWN" in
+  yes)
     echo "token heading present: $LAST" ;;
   *)
     {
@@ -74,12 +79,16 @@ if [ "$COMMIT" = yes ]; then
     echo "skip --commit: coordination commits happen only from the primary worktree (WORKTREES.md §4)" >&2
   else
     WSREL=$(echo "$WS" | sed "s|^$REPO/||")
-    git -C "$REPO" add "$WSREL"
-    if git -C "$REPO" diff --cached --quiet; then
-      echo "nothing to commit in $WSREL"
+    if git -C "$REPO" check-ignore -q "$WS/README.md"; then
+      echo "nothing to commit: $WSREL is gitignored, so it lives on this disk only"
     else
-      git -C "$REPO" commit -q -m "agents: $AGENT session end $TODAY ($TOKEN)"
-      echo "committed workspace: agents: $AGENT session end $TODAY ($TOKEN)"
+      git -C "$REPO" add "$WSREL"
+      if git -C "$REPO" diff --cached --quiet; then
+        echo "nothing to commit in $WSREL"
+      else
+        git -C "$REPO" commit -q -m "agents: $AGENT session end $TODAY ($TOKEN)"
+        echo "committed workspace: agents: $AGENT session end $TODAY ($TOKEN)"
+      fi
     fi
   fi
 fi

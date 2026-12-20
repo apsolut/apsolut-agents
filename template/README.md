@@ -24,6 +24,10 @@ New here? Read **`INSTALL.md`** once. Working the project? Read on.
    **First session ever: create it from `agents/agent-TEMPLATE.md` and add your roster
    row in `PROJECT.md` — before your first task.**
 
+> **Windows, and `sh` is not found?** Use the one from Git for Windows for every `sh`
+> command: `& 'C:\Program Files\Git\bin\sh.exe' <script>`. Plain `bash` is usually WSL,
+> and the `sh` that ships inside some CLIs lacks tools the scripts need.
+
 If getting oriented takes more than these, a file has grown past its size discipline —
 run `scripts/session-end.sh` (it compacts) or flag it in the log.
 
@@ -62,6 +66,9 @@ backlog is never a chat thread.
    agent's CLI as a delegate — dispatch, watch, correct, decide — and you stay accountable
    for everything it produces. `sh .apsolut-agents/scripts/delegate.sh` + **`DELEGATION.md`**.
 
+9. **Never make a git worktree yourself.** *(Tier 2)* `scripts/worktree.sh spawn <you> <id>`
+   puts it in the project's own folder for them, with a card and the push block.
+
 ## Delegation: you are allowed to spawn peers *(Tier 2)*
 
 You are not limited to your own hands. If `scripts/delegate.sh` exists, you can hand a
@@ -69,7 +76,7 @@ task card to any other agent in the roster and run it headless — Claude drivin
 Grok driving Claude, either driving Codex or Gemini. It's symmetric on purpose.
 
 ```
-sh .apsolut-agents/scripts/delegate.sh run grok T-014 --detach   # dispatch
+sh .apsolut-agents/scripts/delegate.sh run grok T-014            # dispatch and wait (--detach: do not wait)
 sh .apsolut-agents/scripts/delegate.sh status                    # who's running, spend
 sh .apsolut-agents/scripts/delegate.sh tail T-014                # live progress
 sh .apsolut-agents/scripts/delegate.sh run grok T-014 --note "…" # next round, same branch
@@ -77,7 +84,8 @@ sh .apsolut-agents/scripts/delegate.sh stop T-014                # kill + salvag
 ```
 
 The delegate codes in its own worktree, can't push, can't merge, can't write here, and
-can't spawn agents of its own. You read the diff and decide. **Read `DELEGATION.md`
+can't spawn agents of its own. You read the diff and decide: while the
+human is there you may land it with `worktree.sh done <id> --merge`. **Read `DELEGATION.md`
 before your first dispatch** — the caps and what you owe the log are both in there.
 
 ## Roster

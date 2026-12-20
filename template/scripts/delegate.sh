@@ -46,6 +46,9 @@ cfg() { [ -f "$HB" ] && sed -n "s/^$1:[[:space:]]*//p" "$HB" | head -1 | tr -d '
 num_or() { case "$1" in ''|*[!0-9.]*|*.*.*) echo "$2";; *) echo "$1";; esac; }
 fm_get() { awk -v k="$2" 'NR==1&&$0~/^---\r?$/{f=1;next} f&&$0~/^---\r?$/{exit}
   f&&index($0,k":")==1{sub("^" k ":[ \t]*","");sub("[ \t]*#.*$","");sub(/\r$/,"");print;exit}' "$1"; }
+# yes when the card has a "## Goal" that is empty or still the template's own words
+goal_blank() { awk '/^## /{g=($0 ~ /^## Goal[ \t\r]*$/); if(g) h=1; next}
+  g{sub(/\r$/,""); if ($0 ~ /[^ \t]/ && $0 !~ /^<what "done" means/) t=1} END{exit !(h && !t)}' "$1"; }
 fm_set() { awk -v k="$2" -v v="$3" 'NR==1&&$0~/^---\r?$/{f=1;print;next}
   f&&$0~/^---\r?$/{if(!done)print k": "v;f=0;print;next}
   f&&index($0,k":")==1{print k": "v;done=1;next}{print}' \
@@ -56,7 +59,8 @@ add_spend() { awk "BEGIN{printf \"%.2f\", $(spent) + $(num_or "$1" 0)}" > "$SPEN
 
 # every cap has a built-in default: HEARTBEAT.md is kind=instance, so an existing
 # install will NOT receive the new keys on --refresh. Never require them.
-MAXDEPTH=$(num_or "$(cfg delegate_max_depth)" 2)
+# 0 switches delegation off. Any other value means one level: see the guard in run.
+MAXDEPTH=$(num_or "$(cfg delegate_max_depth)" 1)
 MAXCONC=$(num_or "$(cfg delegate_max_concurrent)" 2)
 MAXROUNDS=$(num_or "$(cfg delegate_max_rounds)" 4)
 TIMEOUT_MIN=$(num_or "$(cfg delegate_timeout_minutes)" "$(num_or "$(cfg card_timeout_minutes)" 45)")
@@ -96,7 +100,7 @@ status)
   [ "$found" = no ] && echo "(no active claims)"
   echo
   if capped; then st="\$$(spent) / \$$BUDGET"; else st="\$$(spent) (no cap)"; fi
-  echo "spend today: $st   caps: depth<$MAXDEPTH concurrent<=$MAXCONC rounds<=$MAXROUNDS"
+  echo "spend today: $st   caps: one level, concurrent<=$MAXCONC rounds<=$MAXROUNDS"
   echo "cards in review (ready for you to judge):"
   for f in "$WS"/work/*.md; do
     [ -f "$f" ] || continue
@@ -190,11 +194,32 @@ run|--detached-child)
   CID=$(fm_get "$CARD" id)
   [ "$CID" = "$ID" ] || { echo "error: work/$ID.md declares 'id: ${CID:-<none>}' — filename and id: must match (claims, deps and reports are all keyed by <id>.md)" >&2; exit 1; }
 
+  if goal_blank "$CARD"; then
+    echo "error: work/$ID.md has no goal yet — write under '## Goal' what done means, and under '## Done when' how to check it. A helper knows only what the card says." >&2; exit 1
+  fi
+
   # --- guards (all fail closed) -------------------------------------------------
-  DEPTH=$(num_or "${APSOLUT_AGENT_DEPTH:-0}" 0)
-  if [ "$DEPTH" -ge "$MAXDEPTH" ]; then
-    echo "error: delegation depth $DEPTH >= delegate_max_depth ($MAXDEPTH) — you were yourself spawned as a delegate; do this work yourself or hand it back to the foreman" >&2
+  case "$MAXDEPTH" in 0|0.0)
+    echo "error: delegation is switched off here (delegate_max_depth: 0 in HEARTBEAT.md) — a human changes this, not an agent" >&2; exit 1 ;;
+  esac
+  # One level only, so one agent answers for each branch. The depth variable marks a
+  # helper; the folder catches one whose CLI did not pass the variable on.
+  HELPER=no
+  case "${APSOLUT_AGENT_DEPTH:-0}" in 0) ;; *) HELPER=yes ;; esac
+  case "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")" in
+    "$(basename "$(git -C "$WS" rev-parse --show-toplevel)")"-wt-*) HELPER=yes ;;
+  esac
+  if [ "$HELPER" = yes ]; then
+    echo "error: you are a helper yourself (or stand in a helper's worktree) — do this work yourself or hand it back to the agent that gave you the card. A main agent runs this from the primary worktree: $(git -C "$WS" rev-parse --show-toplevel)" >&2
     exit 1
+  fi
+  # The sh that ships inside some CLIs has no nohup and no GNU timeout: --detach then
+  # says "detached" and nothing runs. Only run needs them, so status, tail and stop
+  # keep working in any shell.
+  USE_GIT_SH="on Windows use the sh of Git for Windows, usually C:/Program Files/Git/bin/sh.exe; on macOS install coreutils"
+  timeout -k 1 5 sh -c : >/dev/null 2>&1 || { echo "error: this shell has no GNU timeout, so a helper could run for ever — $USE_GIT_SH" >&2; exit 1; }
+  if [ "$DETACH" = yes ] && ! command -v nohup >/dev/null 2>&1; then
+    echo "error: this shell has no nohup, so --detach would start nothing — $USE_GIT_SH" >&2; exit 1
   fi
   # checked in the parent AND in the detached child: the parent holds no claim yet, so
   # N rapid `run --detach` calls all pass the parent check at the same instant. The child
@@ -274,6 +299,14 @@ run|--detached-child)
   CB=$(num_or "${CBUDGET:-}" "$(num_or "$(fm_get "$CARD" budget | tr -dc '0-9')" "$TIMEOUT_MIN")")
   OUT="$WS/runs/$ID-delegate$ROUND.out"
   PREV=$(ls -t "$WS"/runs/"$ID"-delegate*.out 2>/dev/null | head -1 || true)
+  # What the helper has to read is copied into its worktree and named by a relative
+  # path: a native Windows CLI cannot open an MSYS /c/... path written into a sentence.
+  # Same folder as runner.sh, kept out of git by info/exclude (shared by all worktrees).
+  OUTD=.apsolut-out
+  EXCL="$(git -C "$WT" rev-parse --git-common-dir)/info/exclude"
+  case "$EXCL" in /*|?:*) ;; *) EXCL="$WT/$EXCL";; esac
+  mkdir -p "$(dirname "$EXCL")" "$WT/$OUTD"; grep -qx "/$OUTD/" "$EXCL" 2>/dev/null || echo "/$OUTD/" >> "$EXCL"
+  if [ "$ROUND" -gt 1 ] && [ -n "$PREV" ]; then cp "$PREV" "$WT/$OUTD/previous-round.out"; else PREV=""; fi
 
   PROMPT="You are agent '$AGENT', running headless as a DELEGATE of another agent (the
 foreman), in the isolated git worktree at $WT (your cwd) on branch $BR.
@@ -284,15 +317,15 @@ Hard rules — the foreman is accountable for you:
 - Commit your work here with clear messages. Do NOT push (this worktree's pushurl is sealed). Do NOT merge.
 - Do NOT write anything under any .apsolut-agents/ folder — the foreman logs for you.
 - Run the project's green check and iterate until it passes.
-- Do NOT spawn further agents: you are already a delegate (depth cap).
+- Do NOT spawn further agents: you are already a delegate, and delegate.sh refuses you.
 - When you are done or genuinely stuck, print a short verdict and stop. If stuck, say
   exactly what you tried, why it failed, and what would unblock you.
-$( [ "$ROUND" -gt 1 ] && [ -n "$PREV" ] && printf '\nYour previous round output is at %s — read it before starting.\n' "$PREV" )
+$( [ -n "$PREV" ] && printf '\nYour previous round output is at %s (relative to your current directory) — read it before starting.\n' "$OUTD/previous-round.out" )
 $( [ -n "$NOTE" ] && printf '\n=== FOREMAN INSTRUCTION FOR THIS ROUND ===\n%s\n' "$NOTE" )
 === TASK CARD ===
 $(cat "$CARD")"
 
-  tick "DELEGATE round $ROUND: $AGENT → $ID on $BR (cap ${CB}m, depth $((DEPTH+1)))"
+  tick "DELEGATE round $ROUND: $AGENT → $ID on $BR (cap ${CB}m)"
   printf '\n### delegate — %s\n- DISPATCH: %s → %s (round %s, branch %s). Output: runs/%s\n' \
     "$DATE" "$AGENT" "$ID" "$ROUND" "$BR" "$(basename "$OUT")" >> "$LOG"
   echo "dispatching $AGENT on $ID (round $ROUND, cap ${CB}m) → ${OUT##*/}"
@@ -304,10 +337,13 @@ $(cat "$CARD")"
   case "$AMAX" in *[!0-9]*|'') AMAX=6000;; esac
   if [ "$PMODE" = stdin ]; then PARG=""
   elif [ "$(wc -c < "$PFILE")" -le "$AMAX" ]; then PARG=$PROMPT
-  else PARG="Your complete instructions are in the file $PFILE — read the whole file now and follow it exactly. It is long on purpose; do not skip any part."; fi
+  else
+    cp "$PFILE" "$WT/$OUTD/prompt.md"
+    PARG="Your complete instructions are in the file $OUTD/prompt.md (relative to your current directory) — read the whole file now and follow it exactly. It is long on purpose; do not skip any part."
+  fi
   (
     cd "$WT"
-    APSOLUT_AGENT_DEPTH=$((DEPTH+1)); export APSOLUT_AGENT_DEPTH
+    APSOLUT_AGENT_DEPTH=1; export APSOLUT_AGENT_DEPTH
     # the same three values runner.sh exports to a cmd_ line (see HEARTBEAT.md)
     APSOLUT_CALL_MINUTES=$CB
     APSOLUT_SOFT_TIMEOUT_MIN=$(( CB > 1 ? CB - 1 : 1 ))
@@ -349,10 +385,13 @@ $(cat "$CARD")"
   # Only a FAILED call can be throttled, judged on its last lines: a delegate that
   # works on rate limiting, or a test log printing "Internal Server Error", must not
   # have its round thrown away.
+  # 124 and 137 are our own timeout kill, not the provider. Same rule as runner.sh.
   THR=no
-  if [ "$RC" -ne 0 ] || grep -q '"is_error"[[:space:]]*:[[:space:]]*true' "$OUT" 2>/dev/null; then
+  case "$RC" in 124|137) FAILED=no ;; 0) FAILED=no ;; *) FAILED=yes ;; esac
+  if [ "$RC" -eq 0 ] && grep -q '"is_error"[[:space:]]*:[[:space:]]*true' "$OUT" 2>/dev/null; then FAILED=yes; fi
+  if [ "$FAILED" = yes ]; then
     command tail -40 "$OUT" > "$OUT.tail"
-    grep -qiE 'rate.?limit|quota exceeded|overloaded|too many requests|service.{0,15}unavailable|internal server error|bad gateway|gateway time.?out|(http|status( code)?|api.?error|error.?code)[^0-9A-Za-z]{0,4}(429|50[0-4]|529)([^0-9]|$)' "$OUT.tail" && THR=yes
+    grep -qiE 'rate.?limit|quota (exceeded|reached)|usage limit|(session|weekly) limit|resource.?exhausted|overloaded|too many requests|service.{0,15}unavailable|internal server error|bad gateway|gateway time.?out|(http|status( code)?|api.?error|error.?code)[^0-9A-Za-z]{0,4}(429|50[0-4]|529)([^0-9]|$)' "$OUT.tail" && THR=yes
     rm -f "$OUT.tail"
   fi
   if [ "$THR" = yes ]; then
@@ -402,11 +441,15 @@ $(cat "$CARD")"
     esac
   fi
   NCOMMITS=$(git -C "$WT" rev-list --count "$PRE..HEAD" 2>/dev/null || echo 0)
+  # the checks pass on a branch nobody touched, so "green" would be said of nothing
+  case "$VERDICT" in green|unverified) [ "$NCOMMITS" -gt 0 ] || VERDICT=empty ;; esac
   DIFFSTAT=$(git -C "$WT" diff --stat "$PRE..HEAD" 2>/dev/null | command tail -1 || true)
 
   case "$VERDICT" in
     green)      fm_set "$CARD" status review ;;
     unverified) fm_set "$CARD" status review ;;
+    # a research card has no commit to make: its answer is the output, and you judge it
+    empty)      if [ "$(fm_get "$CARD" spike)" = true ]; then fm_set "$CARD" status review; else fm_set "$CARD" status waiting; fi ;;
     *)          fm_set "$CARD" status waiting ;;
   esac
   fm_set "$CARD" updated "$DATE"
@@ -424,6 +467,8 @@ $(cat "$CARD")"
   case "$VERDICT" in
     green)      echo "  next:    sh .apsolut-agents/scripts/worktree.sh review $ID"
                 echo "           then, if you accept it: sh .apsolut-agents/scripts/worktree.sh done $ID --merge" ;;
+    empty)      echo "  next:    the helper finished without changing anything. If the card asked only for an"
+                echo "           answer, it is in the output. If not, the work was not done: re-run with --note." ;;
     unverified) echo "  next:    green_cmd is unset in HEARTBEAT.md — verify by hand before merging" ;;
     *)          echo "  next:    read the output, then either re-run with a correction:"
                 echo "             sh .apsolut-agents/scripts/delegate.sh run $AGENT $ID --note \"...\""

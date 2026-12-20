@@ -40,6 +40,10 @@ fm_list() { # $1=file $2=key — items of a frontmatter block list ("key:" then 
     l&&/^[ \t]*-[ \t]/{sub(/^[ \t]*-[ \t]*/,"");sub(/[ \t]*#.*$/,"");sub(/\r$/,"");print;next}
     l&&/^[A-Za-z_]/{l=0}' "$1"; }
 
+# yes when the card has a "## Goal" that is empty or still the template's own words
+goal_blank() { awk '/^## /{g=($0 ~ /^## Goal[ \t\r]*$/); if(g) h=1; next}
+  g{sub(/\r$/,""); if ($0 ~ /[^ \t]/ && $0 !~ /^<what "done" means/) t=1} END{exit !(h && !t)}' "$1"; }
+
 echo "doctor — $WS"
 
 # --- tools -------------------------------------------------------------------------
@@ -258,6 +262,7 @@ else
   # there (red is expected before the night; "command not found" is not)
   DW="$TMPD/done-wt"
   if git -C "$REPO" worktree add -q --detach "$DW" HEAD >/dev/null 2>&1; then
+    sh "$WS/scripts/worktree.sh" include "$DW" >/dev/null 2>&1 || true
     drc=0; ( cd "$DW" && timeout 600 sh -c "$DONE_CMD" ) > "$TMPD/done.out" 2>&1 || drc=$?
     case "$drc" in
       0) fail "done_cmd already PASSES on HEAD — the night would end at the first empty board with nothing done";;
@@ -292,6 +297,7 @@ else
     st=$(fm_get "$f" status)
     case "$st" in waiting|writing|need-feedback|review|done|hold|blocked|abandoned) ;;
       *) warn "$i: unknown status '$st'";; esac
+    case "$st" in waiting|writing) ! goal_blank "$f" || warn "$i: '## Goal' is empty or still the template text — delegate.sh refuses it, and a night worker would have to guess" ;; esac
     for k in status owner branch worktree updated; do
       grep -q "^$k:" "$f" || warn "$i: frontmatter missing '$k:' — hand-written card? copy work/_TEMPLATE.md so scripts can record into it"
     done
@@ -381,6 +387,7 @@ if [ -n "$GREEN" ]; then
   # incident 2026-08-11: cost 3 cards). Prove it in a real throwaway worktree.
   DWT="$TMPD/wt-doctor"
   if git -C "$REPO" worktree add --detach "$DWT" >/dev/null 2>&1; then
+    sh "$WS/scripts/worktree.sh" include "$DWT" >/dev/null 2>&1 || true   # what a card's worktree gets too
     SETUP=$(cfg setup_cmd)
     if [ -n "$SETUP" ]; then
       if ( cd "$DWT" && sh -c "$SETUP" ) > "$TMPD/setup-wt.out" 2>&1; then
@@ -403,6 +410,25 @@ if [ -n "$GREEN" ]; then
   fi
 else
   warn "green check skipped (green_cmd unset)"
+fi
+
+# --- where worktrees are -----------------------------------------------------------
+# Reported, never removed: a stray one may hold work nobody has merged.
+if [ -f "$WS/scripts/worktree.sh" ]; then
+  echo "[worktrees]"
+  if WTROOT=$(sh "$WS/scripts/worktree.sh" where 2>&1); then
+    ok "new worktrees go to $WTROOT"
+    git -C "$REPO" worktree list --porcelain | tr -d '\r' | sed -n 's/^worktree //p' | sed 1d > "$TMPD/wts"
+    while IFS= read -r p; do
+      # the runner's own read-only copies, gone when the call ends
+      case "$p" in */tmp.*/wt|*/tmp.*/plan|*/tmp.*/explore|*/tmp.*/review) continue ;; esac
+      case "$(basename "$p")" in
+        "$(basename "$REPO")"-wt-*)
+          [ "$(dirname "$p")" -ef "$WTROOT" ] || note "older place, still fine to use: $p" ;;
+        *) warn "not made by worktree.sh: $p — no card, and pushing is not blocked there. If its work is safe: git worktree remove \"$p\"" ;;
+      esac
+    done < "$TMPD/wts"
+  else fail "$WTROOT"; fi
 fi
 
 # --- rolling cost vs budget --------------------------------------------------------

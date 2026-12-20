@@ -31,5 +31,7 @@ jobs:
           sh tests/goal-loop.sh
       - name: the long night, end to end, against a fake agent CLI
         run: sh tests/long-night.sh
+      - name: a day with a main agent that hands cards to helpers
+        run: sh tests/lead.sh
       - name: two lanes started together, four rounds
         run: sh tests/stress-two-lanes.sh 4

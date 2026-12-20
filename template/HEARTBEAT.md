@@ -103,8 +103,20 @@ research_agent:
 # and GOAL.md verify_level overrides it in goal mode.
 verify_level: test
 
+## Worktrees (scripts/worktree.sh)
+# The folder for the agents' copies of the project, relative to the project or a full path
+# (D:/dev/_worktrees). Must be outside the project. Empty = directly next to the project.
+worktree_dir: ../_worktrees
+# Off by default. A worktree holds tracked files only, so no .env. To copy such files in,
+# name a list of them in gitignore syntax. Claude Code's own .worktreeinclude works here:
+#   worktree_include: .worktreeinclude
+# Only files git ignores are copied. Every helper can then read them, and what it reads
+# goes to its model provider: use test keys, never production ones.
+worktree_include:
+
 ## Delegation caps (scripts/delegate.sh — see DELEGATION.md §4)
-delegate_max_depth: 2
+# 1 = a helper cannot hand work on (any higher number means the same). 0 = delegation off
+delegate_max_depth: 1
 delegate_max_concurrent: 2
 delegate_max_rounds: 4
 delegate_timeout_minutes: 45

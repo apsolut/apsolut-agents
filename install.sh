@@ -10,7 +10,7 @@
 # Fresh install copies the payload to <target>/.apsolut-agents/ (refuses if it exists).
 # --refresh overwrites files labeled kind=doc|generated and NEVER touches kind=instance
 # (your log, state, PROJECT.md, decisions, charters, work files).
-# --wire APPENDS the bootstrap block to CLAUDE.md/AGENTS.md between two HTML-comment
+# --wire APPENDS the bootstrap block to CLAUDE.md and AGENTS.md between two HTML-comment
 # markers — never rewrites existing content, skipped if the begin marker is present.
 # --tag pins a release; default is main.
 # --dry-run prints every file it would write and the exact CLAUDE.md block, and
@@ -142,41 +142,80 @@ else
   fi
 fi
 
-# --- --wire: append the bootstrap block to CLAUDE.md / AGENTS.md (idempotent)
+# --- --wire: give every agent the bootstrap block, without touching the user's own text.
+# Claude Code reads CLAUDE.md, Codex and Antigravity read AGENTS.md, Grok reads both.
+# Rules: only ever append, between the markers. Never add a CLAUDE.md beside an
+# AGENTS.md that stands alone: Claude Code reads AGENTS.md by itself only while there is
+# no CLAUDE.md. Never write the block twice where one file imports the other.
 if [ "$WIRE" = yes ]; then
   MARK_B="<!-- apsolut-agents:begin -->"
   MARK_E="<!-- apsolut-agents:end -->"
   # read the block from the payload, not $DEST — $DEST may not exist yet under --dry-run
-  snippet() { sed -n '/^```markdown$/,/^```$/p' "$SRC/CLAUDE-SNIPPET.md" | sed '1d;$d'; }
-  wire_file() {
+  snippet() { sed -n '/^```markdown$/,/^```$/p' "$SRC/CLAUDE-SNIPPET.md" | tr -d '\r' | sed '1d;$d'; }
+  block() { echo "$MARK_B"; snippet; echo "$MARK_E"; }
+  wire_file() { # $1 file, $2 its name in messages
     if [ -f "$1" ] && grep -qF "$MARK_B" "$1"; then
-      echo "  wired:  $(basename "$1") (marker already present — skipped)"
+      if [ "$(tr -d '\r' < "$1" | sed -n "/^$MARK_B\$/,/^$MARK_E\$/p")" = "$(block)" ]; then
+        echo "  wired:  $2 (already there — skipped)"
+      else
+        echo "  kept:   $2 has an older or edited block. To get the new one, delete it from"
+        echo "          '$MARK_B' to '$MARK_E' and run --wire again."
+      fi
       return 0
     fi
     if [ "$DRY" = yes ]; then
-      echo "  would wire: $(basename "$1") — appends only, between markers:"
-      { echo ""; echo "$MARK_B"; snippet; echo "$MARK_E"; } | sed 's/^/    + /'
+      if [ -f "$1" ]; then echo "  would wire: $2 — appends only, between markers:"
+      else echo "  would create: $2 — with this block:"; fi
+      block | sed 's/^/    + /'
       return 0
     fi
+    new=yes; [ ! -s "$1" ] || new=no
+    crlf=no; if [ "$new" = no ] && [ "$(head -1 "$1" | tail -c 2 | od -An -c | tr -d ' ')" = '\r\n' ]; then crlf=yes; fi
     {
-      echo ""
-      echo "$MARK_B"
-      snippet
-      echo "$MARK_E"
-    } >> "$1"
-    echo "  wired:  $(basename "$1")"
+      if [ "$new" = no ]; then
+        [ -z "$(tail -c 1 "$1")" ] || echo ""   # the user's last line had no line end
+        echo ""
+      fi
+      block
+    } | if [ "$crlf" = yes ]; then awk '{printf "%s\r\n", $0}'; else cat; fi > "$WTMP"
+    cat "$WTMP" >> "$1"
+    echo "  wired:  $2"
   }
-  DID=no
-  for f in CLAUDE.md AGENTS.md; do
-    if [ -f "$TB/$f" ]; then wire_file "$TB/$f"; DID=yes; fi
-  done
-  if [ "$DID" = no ]; then
-    if [ "$DRY" = yes ]; then
-      echo "  would create: CLAUDE.md (neither CLAUDE.md nor AGENTS.md exists)"
+  WTMP=$(mktemp)
+  CL=""; for f in CLAUDE.md .claude/CLAUDE.md; do if [ -f "$TB/$f" ]; then CL=$f; break; fi; done
+  # an import is relative to the file it stands in
+  case "$CL" in .claude/*) IMP='\.\./' ;; *) IMP='(\./)?' ;; esac
+  imports() { tr -d '\r' < "$1" | grep -qE "(^|[[:space:]])@${IMP}AGENTS\.md([^A-Za-z0-9_/-]|\$)"; }
+  if [ -z "$CL" ] && [ ! -f "$TB/AGENTS.md" ]; then
+    # nothing there yet: one shared file, and a CLAUDE.md that points at it
+    wire_file "$TB/AGENTS.md" AGENTS.md
+    if [ "$DRY" = yes ]; then echo "  would create: CLAUDE.md — one line: @AGENTS.md"
+    else echo "@AGENTS.md" > "$TB/CLAUDE.md"; echo "  created: CLAUDE.md (one line: @AGENTS.md)"; fi
+  else
+    if [ -z "$CL" ]; then
+      echo "  note:   no CLAUDE.md, and none added: Claude Code 2.1.277 or later reads AGENTS.md"
+      echo "          by itself while there is no CLAUDE.md"
+      # a CLAUDE.local.md here, or any of the three in a folder above, hides AGENTS.md too
+      hid=""; d=$TB
+      while :; do
+        for f in CLAUDE.md .claude/CLAUDE.md CLAUDE.local.md; do
+          # ~/.claude/CLAUDE.md is the user's own file and does not count
+          if [ -z "$hid" ] && [ -f "$d/$f" ] && ! [ "$d/$f" -ef "$HOME/.claude/CLAUDE.md" ]; then hid="$d/$f"; fi
+        done
+        up=$(dirname "$d"); [ "$up" != "$d" ] || break; d=$up
+      done
+      if [ -n "$hid" ]; then
+        echo "  WARN:   $hid makes Claude Code skip AGENTS.md."
+        echo "          Add a CLAUDE.md here with one line: @AGENTS.md"
+      fi
+    elif imports "$TB/$CL"; then
+      echo "  kept:   $CL already imports AGENTS.md — not touched"
+    else
+      wire_file "$TB/$CL" "$CL"
     fi
-    wire_file "$TB/CLAUDE.md"
-    if [ "$DRY" = no ]; then echo "  (created CLAUDE.md)"; fi
+    wire_file "$TB/AGENTS.md" AGENTS.md
   fi
+  rm -f "$WTMP"
 fi
 
 # explicit success: a trailing conditional that evaluates false is the script's last

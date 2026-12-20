@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT — (c) 2026 Aleksandar Perisic (apsolut) — https://github.com/apsolut/apsolut-agents
 # tests/gate.sh — what "green" means for this repo, in one place. CI runs this file too.
 #   sh tests/gate.sh          the fast checks (about a minute): run it before every commit
-#   sh tests/gate.sh --full   those, then the four suites one after another (most of an hour on Windows)
+#   sh tests/gate.sh --full   those, then the five suites one after another (most of an hour on Windows)
 # The last line says what did NOT run. GATE_STRICT=1 (CI) turns a check that could not
 # run into a failure. Exit 0 green, 1 red.
 set -eu
@@ -60,9 +60,55 @@ s_install() {
   sh install.sh "$T" --refresh
   sh install.sh "$T" --refresh --dry-run
   sh install.sh "$T" --refresh --wire   # marker present — must skip and still exit 0
-  test "$(grep -c 'apsolut-agents:begin' "$T/CLAUDE.md")" = 1
+  test "$(grep -c 'apsolut-agents:begin' "$T/AGENTS.md")" = 1
   test "$(cat "$T/.apsolut-agents/VERSION")" = "$(cat VERSION)" || { echo "VERSION not stamped"; return 1; }
 }
+# --wire in projects that already have their own instruction files (most do)
+s_wire() {
+  B='apsolut-agents:begin'; n=0
+  fresh() { n=$((n+1)); P="$TMP/wire$n"; git init -q "$P"; }
+  wire() { sh install.sh "$P" "$@" --wire > "$TMP/w" 2>&1 || { cat "$TMP/w"; return 1; }; }
+  must() { eval "$2" || { echo "FAIL $1"; cat "$TMP/w"; exit 1; }; }
+  # the user's own text is still there, byte for byte, at the start of the file
+  intact() { head -c "$(wc -c < "$1" | tr -d ' ')" "$2" | cmp -s - "$1"; }
+  hits() { grep -c "$B" "$1" || true; }
+
+  fresh; wire
+  must "no file yet: AGENTS.md has the block, CLAUDE.md imports it" '[ "$(hits "$P/AGENTS.md")" = 1 ] && [ "$(cat "$P/CLAUDE.md")" = "@AGENTS.md" ]'
+
+  fresh; printf '# mine\nno line end' > "$P/CLAUDE.md"; cp "$P/CLAUDE.md" "$TMP/u"
+  wire --dry-run
+  must "a dry run writes nothing" 'cmp -s "$TMP/u" "$P/CLAUDE.md" && [ ! -e "$P/AGENTS.md" ]'
+  wire
+  must "only CLAUDE.md: kept and appended, AGENTS.md added" 'intact "$TMP/u" "$P/CLAUDE.md" && [ "$(hits "$P/CLAUDE.md")" = 1 ] && [ "$(hits "$P/AGENTS.md")" = 1 ] && grep -qx "no line end" "$P/CLAUDE.md"'
+  cp "$P/CLAUDE.md" "$TMP/c"; cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
+  must "a second run changes nothing" 'cmp -s "$TMP/c" "$P/CLAUDE.md" && cmp -s "$TMP/a" "$P/AGENTS.md"'
+  sed -i 's/^Do not push unless allowed\.$/my own edit/' "$P/AGENTS.md"; cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
+  must "an edited block is left alone, and named" 'cmp -s "$TMP/a" "$P/AGENTS.md" && grep -q "AGENTS.md has an older or edited block" "$TMP/w"'
+
+  fresh; printf '# mine\n' > "$P/AGENTS.md"; cp "$P/AGENTS.md" "$TMP/u"; wire
+  must "only AGENTS.md: no CLAUDE.md that would hide it from Claude Code" 'intact "$TMP/u" "$P/AGENTS.md" && [ "$(hits "$P/AGENTS.md")" = 1 ] && [ ! -e "$P/CLAUDE.md" ] && ! grep -q WARN "$TMP/w"'
+  fresh; echo mine > "$P/AGENTS.md"; echo mine > "$P/CLAUDE.local.md"; wire
+  must "a CLAUDE.local.md hides AGENTS.md from Claude Code: say so, touch nothing" 'grep -q "WARN.*CLAUDE.local.md" "$TMP/w" && [ "$(cat "$P/CLAUDE.local.md")" = mine ] && [ ! -e "$P/CLAUDE.md" ]'
+
+  fresh; printf '# mine\r\n@AGENTS.md\r\n' > "$P/CLAUDE.md"; printf '# shared\r\ntext\r\n' > "$P/AGENTS.md"; cp "$P/CLAUDE.md" "$TMP/c"; cp "$P/AGENTS.md" "$TMP/u"; wire
+  must "CLAUDE.md imports AGENTS.md: the block is written once" 'cmp -s "$TMP/c" "$P/CLAUDE.md" && intact "$TMP/u" "$P/AGENTS.md" && [ "$(hits "$P/AGENTS.md")" = 1 ]'
+  must "a file with Windows line ends keeps them throughout" '[ "$(tr -cd "\r" < "$P/AGENTS.md" | wc -c)" -eq "$(wc -l < "$P/AGENTS.md")" ]'
+  cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
+  must "and a second run knows its own block there" 'cmp -s "$TMP/a" "$P/AGENTS.md" && grep -q "already there" "$TMP/w"'
+
+  fresh; printf 'See @AGENTS.md for the rules.\n' > "$P/CLAUDE.md"; cp "$P/CLAUDE.md" "$TMP/c"; wire
+  must "an import inside a sentence counts too" 'cmp -s "$TMP/c" "$P/CLAUDE.md" && [ "$(hits "$P/AGENTS.md")" = 1 ]'
+
+  fresh; mkdir "$P/.claude"; printf '# mine\n' > "$P/.claude/CLAUDE.md"; cp "$P/.claude/CLAUDE.md" "$TMP/u"; wire
+  must ".claude/CLAUDE.md is used, with no second one in the root" 'intact "$TMP/u" "$P/.claude/CLAUDE.md" && [ "$(hits "$P/.claude/CLAUDE.md")" = 1 ] && [ ! -e "$P/CLAUDE.md" ] && [ "$(hits "$P/AGENTS.md")" = 1 ]'
+
+  fresh; mkdir "$P/.claude"; printf '@../AGENTS.md\n' > "$P/.claude/CLAUDE.md"; wire
+  must "an import from .claude/ goes one folder up" '[ "$(cat "$P/.claude/CLAUDE.md")" = "@../AGENTS.md" ] && [ "$(hits "$P/AGENTS.md")" = 1 ]'
+  fresh; mkdir "$P/.claude"; printf '@AGENTS.md\n' > "$P/.claude/CLAUDE.md"; wire
+  must "and one that points at another file does not count" '[ "$(hits "$P/.claude/CLAUDE.md")" = 1 ] && [ "$(hits "$P/AGENTS.md")" = 1 ]'
+}
+s_lead() { env -u ONLY sh tests/lead.sh; }
 s_goal() { env -u ONLY sh tests/goal-loop.sh; }
 s_long() { env -u ONLY sh tests/long-night.sh; }
 s_lanes() { sh tests/stress-two-lanes.sh 4; }
@@ -75,13 +121,15 @@ step "every template .md has a tier label" s_labels
 step "no stale locks/ reference in template/" s_locks
 step "nothing of this repo leaks into template/" s_leak
 step "install, refresh and wire" s_install
+step "wire leaves the user's own instruction files intact" s_wire
 NOT=""
 if [ "$FULL" = yes ]; then
+  step "a day with a main agent" s_lead
   step "goal loop" s_goal
   step "long night" s_long
   step "two lanes, four rounds" s_lanes
   step "planted faults, script guards only" s_planted
-else NOT="; the four suites (--full)"; fi
+else NOT="; the five suites (--full)"; fi
 [ -z "$SKIP" ] || NOT="$SKIP$NOT"
 [ -z "$SKIP" ] || [ "${GATE_STRICT:-0}" != 1 ] || RED="$RED; could not run in strict mode:${SKIP#;}"
 if [ -n "$RED" ]; then echo "gate: RED —${RED#;}${NOT:+ — NOT RUN:${NOT#;}}"; exit 1; fi

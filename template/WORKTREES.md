@@ -61,18 +61,28 @@ sh .apsolut-agents/scripts/worktree.sh spawn <agent> <task-id>
 ```
 
 which does: create `work/<task-id>.md` if absent (owner, `status: writing`, branch,
-worktree filled) → `git worktree add ../<repo>-wt-<agent>-<id> -b agent/<agent>/<id>`
+worktree filled) → `git worktree add <worktree_dir>/<repo>-wt-<agent>-<id> -b agent/<agent>/<id>`
 → write the `.primary` pointer → `SPAWN:` line in the log → print the bootstrap
 prompt to paste into the new agent's session.
 
 - **Branch naming:** `agent/<agent>/<task-id>` (e.g. `agent/grok/T-014`).
-- **Worktree location:** sibling dir `../<repo>-wt-<agent>-<id>` — outside the repo,
-  so no gitignore games and no recursion.
+- **Worktree location:** `worktree_dir` in `HEARTBEAT.md`, `../_worktrees` in a new
+  install. Several projects can share it: each name starts with its repo. A folder inside
+  the project is refused, so there are no gitignore games and no recursion. Without the
+  key they go directly next to the project. `worktree.sh where` prints the folder.
+- **Private files (`.env`)** are not in a worktree. `worktree_include` in `HEARTBEAT.md`,
+  off by default, names a list of the ones to copy in at spawn. Only files git ignores are
+  copied. Every helper can read them, so use test keys.
+- **Only `worktree.sh` makes worktrees.** `git worktree add`, or a CLI's own worktree
+  feature (Claude Code puts those in `.claude/worktrees/`), makes one with no card and no
+  push block. `doctor.sh` lists them and removes nothing.
 
 **While working** (secondary agent): code + commit on your branch; talk in the
 **primary** log (via `.primary`); update your own `work/<id>.md` status there too.
 
-**Merge:** when the card is in `review`, a person runs `worktree.sh done <id> --merge`.
+**Merge:** when the card is in `review`, the human runs `worktree.sh done <id> --merge`,
+or the main agent does while the human is there, after reading the diff. A helper or a
+night worker is refused: whoever wrote a branch does not land it.
 That command does not merge onto the primary branch first. It detaches the **agent**
 worktree (the one that already has `node_modules` / `.venv`) at the primary commit,
 merges the agent branch there, and runs `green_cmd` in that directory. Only a passing
@@ -106,7 +116,7 @@ preview is not `green_cmd`. The preview may write an unreferenced tree object;
 it changes no ref, no index, and no file. The all-sibling list does not run it.
 `session-end.sh` prints this when any secondary worktree is still open.
 
-**Cleanup** is a human command. The runner and delegate never call it.
+**Cleanup** (`--jar`, `--reject`) is a human command. The runner and delegate never call it.
 
 ```
 sh .apsolut-agents/scripts/worktree.sh done <task-id> [--merge]

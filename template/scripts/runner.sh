@@ -143,6 +143,7 @@ else FORBID='\.skip\(|\.only\(|(^|[^[:alnum:]_])x(it|describe)\(|@ts-ignore|@ts-
 # would make every call fail in milliseconds and read as red cards.
 timeout -k 1 5 true >/dev/null 2>&1 || {
   echo "error: 'timeout' is not GNU coreutils timeout ($(command -v timeout)) — fix PATH" >&2; exit 1; }
+sh "$WS/scripts/worktree.sh" where >/dev/null || exit 1   # a bad worktree_dir would block every card
 case "$GREEN" in ''|*"SET green_cmd"*)
   echo "error: green_cmd in HEARTBEAT.md is unset — define what green means before running nights" >&2; exit 1;;
 esac

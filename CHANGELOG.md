@@ -3,6 +3,51 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## v0.16.0 — 2026-12-20
+
+The main agent, the session you sit in, can be Codex, Grok or Antigravity as well as
+Claude Code. Each led a small throwaway project, headless, to find what was missing. No
+attended session has been run with them yet. `tests/lead.sh` covers the fixes.
+
+### Fixed
+- **A helper could land a branch.** `worktree.sh done` now refuses a delegate or a night
+  worker, also when its CLI did not pass the depth variable on.
+- **A helper could hand work on.** The shipped `delegate_max_depth: 2` allowed it, against
+  `DELEGATION.md`. `run` now refuses a helper whatever the key says; `0` still switches
+  delegation off. If you relied on a second level, it is gone.
+- **A helper that changed nothing was reported green.** The verdict is now `empty` and the
+  card goes back to `waiting`, or to `review` for a research card (`spike: true`).
+- **Long cards did not reach Grok and Antigravity on Windows.** The pointer named a Git Bash
+  path they cannot open. The card and the previous round's output are now copied into the
+  helper's worktree.
+- **`session-end.sh` dropped a second agent's heading** and reported success; on a fresh
+  install the example heading swallowed the first one. `--commit` on a gitignored
+  workspace says so and no longer fails.
+- **`--detach` could start nothing and say "detached"** in a shell without `nohup`, such as
+  the `sh` that ships inside Grok. `run` now refuses and names the shell to use.
+- **A helper that hit a session or usage limit lost a round.** `delegate.sh` now uses the
+  night runner's rule, and a helper stopped by our own timeout is never called throttled.
+
+### Changed
+- **`--wire` gives every CLI the block.** It adds an `AGENTS.md` when you have only a
+  `CLAUDE.md`, uses `.claude/CLAUDE.md` if that is yours, keeps Windows line ends, and
+  writes the block once where one file imports the other. Your own text is never touched.
+- The block tells helpers to skip it, and says which `sh` to use on Windows. Projects wired
+  earlier keep the old block: run `--wire` again and it says how to update.
+- **You choose where worktrees go:** `worktree_dir` in `HEARTBEAT.md`. New installs use
+  `../_worktrees`, one folder next to your projects. An upgrade does not touch your
+  `HEARTBEAT.md`: add the line yourself, or they stay directly next to the project. A
+  folder inside the project is refused. `worktree.sh where` prints the folder, and
+  `doctor.sh` lists worktrees that something else made.
+- **A card with an empty goal is refused.** In the trials all three CLIs handed out a card
+  with only its title filled in. `delegate.sh run` now says what is missing, and
+  `doctor.sh` warns about such cards before a night.
+- **Private files in worktrees, off by default:** `worktree_include` in `HEARTBEAT.md`
+  names a list of ignored files, like `.env`, to copy into each new worktree. Claude
+  Code's `.worktreeinclude` works as that list.
+- **Who lands a branch** is one rule now: you, or the main agent while you are there.
+- `DELEGATION.md §0`: what each CLI needs before it leads, and how it waits for a helper.
+
 ## v0.15.0 — 2026-12-19
 
 The night that keeps going. On the first real goal night (2026-11-14) the workers

@@ -29,9 +29,18 @@ a human — or a permission prompt — something concrete to approve.
 **What `--wire` does to your agent-instructions file.** It *appends* the block from
 `CLAUDE-SNIPPET.md`, wrapped in `<!-- apsolut-agents:begin -->` / `<!-- apsolut-agents:end -->`.
 It never rewrites, reorders, or deletes existing content, and it skips a file that
-already contains the begin marker, so re-running is safe. Existing `CLAUDE.md` and
-`AGENTS.md` both get wired; if neither exists, only `CLAUDE.md` is created. Codex looks
-for `AGENTS.md`: if you use it, run `touch CLAUDE.md AGENTS.md` before `--wire`.
+already contains the begin marker, so re-running is safe. Line ends stay as they are.
+
+| You have | What happens |
+|---|---|
+| neither file | `AGENTS.md` gets the block; `CLAUDE.md` is one line, `@AGENTS.md` |
+| only `CLAUDE.md` (root or `.claude/`) | the block is appended to it, and an `AGENTS.md` with the block is added for Codex and Antigravity |
+| only `AGENTS.md` | the block is appended. No `CLAUDE.md` is added: Claude Code (2.1.277 or later) reads `AGENTS.md` by itself only while there is none. A `CLAUDE.local.md`, or a `CLAUDE.md` in a folder above, hides it as well: `--wire` warns you |
+| both | both get the block. If `CLAUDE.md` imports `@AGENTS.md`, only `AGENTS.md` does |
+
+An older block is not replaced, because you may have edited it. `--wire` tells you, and
+you delete the old block (markers included) and run it again. Planning to use Codex, Grok
+or Antigravity as your main agent? `DELEGATION.md §0` says what each needs first.
 
 ### 1a. Installing without executing the script
 
@@ -47,7 +56,7 @@ cp -R <source>/template/. <your-repo>/.apsolut-agents/
 # 2. stamp the version (install.sh writes this; template/ does not contain it)
 cp <source>/VERSION <your-repo>/.apsolut-agents/VERSION
 
-# 3. wire (optional, = --wire): append to CLAUDE.md / AGENTS.md, skipping if the
+# 3. wire (optional, = --wire): append to CLAUDE.md and AGENTS.md (table above), skipping if the
 #    begin marker is already present:
 #      <!-- apsolut-agents:begin -->
 #      …the content between the ```markdown fences in CLAUDE-SNIPPET.md…
@@ -155,7 +164,7 @@ locally and never pushes it — the next agent (and prod) never sees it.
 | `HEARTBEAT.md` | 2 | instance | Night Shift + delegation policy: budgets, timeouts, agent commands |
 | `STATUS.md` | 2 | generated | At-a-glance board — rendered by `status.sh` |
 | `work/_TEMPLATE.md` | 2 | doc | One file per task — the ownership atom |
-| `scripts/worktree.sh` | 2 | doc | Spawn (push sealed) / review / list / human cleanup |
+| `scripts/worktree.sh` | 2 | doc | Spawn (push sealed) / review / list / where / land or clean up |
 | `scripts/runner.sh` | 2 | doc | Night Shift single-lane runner (see `NIGHTSHIFT.md`) |
 | `scripts/nightshift.sh` | 2 | doc | `runner.sh` with a live, coloured view of the lane and a summary at the end (same arguments, same exit code) |
 | `scripts/delegate.sh` | 2 | doc | `run`/`status`/`tail`/`stop` a delegated peer agent (see `DELEGATION.md`) |
