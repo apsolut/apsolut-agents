@@ -378,6 +378,12 @@ $(cat "$CARD")"
     fi
   }
 
+  # the same function as in runner.sh
+  no_credit() { # $1 output file of a FAILED call
+    command tail -40 "$1" 2>/dev/null | grep -qiE 'out of credits|credit balance (is )?too low|insufficient_quota' || return 1
+    ! command tail -40 "$1" 2>/dev/null | grep -qiE 'resets? (in|at) |try again at'
+  }
+
   # provider trouble (429/5xx/quota) is not the delegate's failure and not a round —
   # same carve-out runner.sh makes, so a rate limit can't consume the correction budget.
   # Status codes only count NEXT TO an http/status/error marker: a bare (429|50x) match
@@ -386,13 +392,31 @@ $(cat "$CARD")"
   # works on rate limiting, or a test log printing "Internal Server Error", must not
   # have its round thrown away.
   # 124 and 137 are our own timeout kill, not the provider. Same rule as runner.sh.
-  THR=no
+  # An empty account is not a limit that passes: no round, and waiting does not help.
+  THR=no; NOCREDIT=no
   case "$RC" in 124|137) FAILED=no ;; 0) FAILED=no ;; *) FAILED=yes ;; esac
   if [ "$RC" -eq 0 ] && grep -q '"is_error"[[:space:]]*:[[:space:]]*true' "$OUT" 2>/dev/null; then FAILED=yes; fi
-  if [ "$FAILED" = yes ]; then
+  if [ "$FAILED" = yes ] && no_credit "$OUT"; then NOCREDIT=yes
+  elif [ "$FAILED" = yes ]; then
     command tail -40 "$OUT" > "$OUT.tail"
     grep -qiE 'rate.?limit|quota (exceeded|reached)|usage limit|(session|weekly) limit|resource.?exhausted|overloaded|too many requests|service.{0,15}unavailable|internal server error|bad gateway|gateway time.?out|(http|status( code)?|api.?error|error.?code)[^0-9A-Za-z]{0,4}(429|50[0-4]|529)([^0-9]|$)' "$OUT.tail" && THR=yes
     rm -f "$OUT.tail"
+  fi
+  if [ "$NOCREDIT" = yes ]; then
+    salvage
+    printf '%s\n' "$(( ROUND - 1 ))" > "$WS/runs/.rounds-$ID"
+    fm_set "$CARD" status waiting
+    fm_set "$CARD" updated "$DATE"
+    printf -- '- NO CREDITS: %s round %s: the %s account is empty — not counted as a round. Output: runs/%s\n' \
+      "$ID" "$ROUND" "$AGENT" "$(basename "$OUT")" >> "$LOG"
+    tick "no credits for $AGENT on $ID round $ROUND (round not counted)"
+    rm -rf "$CLAIM" 2>/dev/null || true; RELEASED=yes
+    echo
+    echo "$ID round $ROUND: NO CREDITS — the $AGENT account is empty. Waiting does not help."
+    echo "  output:  runs/$(basename "$OUT")"
+    echo "  next:    give the card to another helper, or ask the human to add credits;"
+    echo "           this did NOT consume a round (rounds used: $(( ROUND - 1 ))/$MAXROUNDS)"
+    exit 0
   fi
   if [ "$THR" = yes ]; then
     salvage

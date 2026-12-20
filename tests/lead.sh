@@ -232,4 +232,62 @@ lead sh .apsolut-agents/scripts/doctor.sh
 check "doctor warns about the two, and not about the third" '[ "$(grep -c "WARN.*## Goal" "$T/lead.out")" = 2 ] && ! grep -q "WARN.*T-03: .## Goal" "$T/lead.out"'
 fi
 
-suite_end lead 50
+if want D11; then
+echo "[D11] a helper whose account is empty is not a failed round, and waiting is not the answer"
+day; stub <<E2
+cat "$T/says" >&2; exit \$(cat "$T/code")
+E2
+card T-01 ""; card T-02 ""
+echo "ERROR: Your workspace is out of credits. Add credits to continue." > "$T/says"; echo 1 > "$T/code"
+lead sh $DEL run stub T-01
+check "the verdict is NO CREDITS and no round is used up" 'grep -q "T-01 round 1: NO CREDITS" "$T/lead.out" && [ "$(cat "$W/runs/.rounds-T-01")" = 0 ] && [ "$(st T-01)" = waiting ]'
+check "it says what helps: credits or another helper, not waiting" 'grep -q "add credits" "$T/lead.out" && grep -q "another helper" "$T/lead.out" && ! grep -q "wait a few minutes" "$T/lead.out"'
+check "the log says so too" 'grep -q "NO CREDITS: T-01 round 1" "$W/agent-log.md"'
+echo "a test about being out of credits" > "$T/says"; echo 0 > "$T/code"
+lead sh $DEL run stub T-02
+check "a call that worked is judged on its work, whatever it prints" '! grep -q "NO CREDITS" "$T/lead.out" && [ "$(cat "$W/runs/.rounds-T-02")" = 1 ]'
+fi
+
+if want D12; then
+echo "[D12] a habit of pushing in an agent's charter is pointed out"
+day
+printf '# agent-a.md\n- Countermeasure: push when green and no HOLD.\n' > "$W/agents/agent-a.md"
+printf '# agent-b.md\n- I do not push unless the human asks in that session.\n- Pushing while a HOLD stands.\n' > "$W/agents/agent-b.md"
+cp "$W/agents/agent-TEMPLATE.md" "$W/agents/agent-c.md"
+lead sh .apsolut-agents/scripts/doctor.sh
+check "the charter that says when to push is named" 'grep -q "agents/agent-a.md: says when to push" "$T/lead.out"'
+check "one that leaves it to the human is not, nor is a copy of the template" '! grep -qE "agents/agent-[bc].md: says when to push" "$T/lead.out"'
+fi
+
+if want D13; then
+echo "[D13] with the push lock on, git refuses a push while a HOLD is set"
+day; PL=.apsolut-agents/scripts/push-lock.sh; ST="$W/state/PROJECT_STATE.md"; HK="$R/.git/hooks/pre-push"
+git init -q --bare -b main "$T/o.git"; git -C "$R" remote add origin "$T/o.git"; git -C "$R" push -q origin main
+hold() { awk -v l="$1" '/^## HOLD/{print; print ""; print l; print ""; s=1; next} /^## /{s=0} !s' "$ST" > "$T/st" && cp "$T/st" "$ST"; }
+tip() { git -C "$T/o.git" for-each-ref --format='%(refname) %(objectname)'; }
+com() { git -C "$1" commit -q --allow-empty -m x; }
+lead sh $PL status; check "off until you switch it on" '[ "$LRC" -eq 1 ] && [ ! -e "$HK" ]'
+lead sh $PL on; check "on adds the hook" '[ "$LRC" -eq 0 ] && [ -x "$HK" ]'
+com "$R"; lead git push -q origin main
+check "no HOLD: a push goes through" '[ "$LRC" -eq 0 ] && tip | grep -q "$(git -C "$R" rev-parse main)"'
+hold "yes, set by Ana on 2026-12-20: release freeze"; com "$R"; B4=$(tip)
+lead git push -q origin main
+check "HOLD: refused, the remote is as it was, and it says why" '[ "$LRC" -ne 0 ] && [ "$(tip)" = "$B4" ] && grep -q "release freeze" "$T/lead.out" && ! grep -q "no-verify" "$T/lead.out"'
+git -C "$R" worktree add -q -b b2 "$T/w2" main; com "$T/w2"; LRC=0; git -C "$T/w2" push -q origin b2 > "$T/lead.out" 2>&1 || LRC=$?
+check "also from another worktree" '[ "$LRC" -ne 0 ] && [ "$(tip)" = "$B4" ] && grep -q "release freeze" "$T/lead.out"'
+bad=""; for l in 'no' '`no`' 'no — HOLD lifted 2026-07-29: push allowed.' '`<no — or: yes, set by <who> on <date> because <why>>` — only the human lifts a HOLD.' 'none' ''; do hold "$l"; lead sh $PL check; [ "$LRC" -eq 0 ] || bad="$bad [$l]"; done
+check "every way people write 'no HOLD' lets a push through$bad" '[ -z "$bad" ]'
+bad=""; for l in '**Yes**, set by Ana' '- yes' 'Release freeze until Friday' 'no pushes until Friday'; do hold "$l"; lead sh $PL check; [ "$LRC" -eq 1 ] || bad="$bad [$l]"; done
+hold "yes, Ana"; sed -i 's/$/\r/' "$ST"; lead sh $PL check; [ "$LRC" -eq 1 ] || bad="$bad [CRLF]"
+check "a HOLD in your own words or with Windows line ends counts$bad" '[ -z "$bad" ]'
+lead env APSOLUT_AGENT_DEPTH=1 sh $PL off; check "a helper cannot switch it off" '[ "$LRC" -eq 1 ] && [ -x "$HK" ]'
+lead sh $PL off; check "off removes it" '[ "$LRC" -eq 0 ] && [ ! -e "$HK" ]'
+printf '#!/bin/sh\n# mine\nexit 0\n' > "$HK"; chmod +x "$HK"; cp "$HK" "$T/mine"
+lead sh $PL on; check "a hook you already have is not touched, and the line to add is printed" '[ "$LRC" -eq 1 ] && cmp -s "$HK" "$T/mine" && grep -q "^s=.*push-lock.sh" "$T/lead.out"'
+{ echo '#!/bin/sh'; grep '^s=' "$T/lead.out"; echo 'exit 0'; } > "$HK"; cp "$HK" "$T/mine"; lead sh $PL status; A=$LRC; lead git push -q origin main; P1=$LRC; lead sh $PL off
+check "with that line in it the lock works, and off leaves your hook alone" '[ "$A" -eq 0 ] && [ "$P1" -ne 0 ] && [ "$(tip)" = "$B4" ] && cmp -s "$HK" "$T/mine"'
+mv "$HK" "$T/mine2"; mkdir -p "$R/.husky/_"; git -C "$R" config core.hooksPath .husky/_
+lead sh $PL on; check "hooks that live in the repo (Husky) are not touched either" '[ "$LRC" -eq 1 ] && [ ! -e "$R/.husky/_/pre-push" ] && [ ! -e "$HK" ]'
+fi
+
+suite_end lead 68

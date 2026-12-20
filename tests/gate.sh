@@ -93,7 +93,7 @@ s_wire() {
   must "only CLAUDE.md: kept and appended, AGENTS.md added" 'intact "$TMP/u" "$P/CLAUDE.md" && [ "$(hits "$P/CLAUDE.md")" = 1 ] && [ "$(hits "$P/AGENTS.md")" = 1 ] && grep -qx "no line end" "$P/CLAUDE.md"'
   cp "$P/CLAUDE.md" "$TMP/c"; cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
   must "a second run changes nothing" 'cmp -s "$TMP/c" "$P/CLAUDE.md" && cmp -s "$TMP/a" "$P/AGENTS.md"'
-  sed -i 's/^- Do not push unless allowed\..*/- my own edit/' "$P/AGENTS.md"; cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
+  sed -i 's/^- Do not push .*/- my own edit/' "$P/AGENTS.md"; grep -qx -e '- my own edit' "$P/AGENTS.md" || { echo "the block has no push rule to edit"; return 1; }; cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
   must "an edited block is left alone, and named" 'cmp -s "$TMP/a" "$P/AGENTS.md" && grep -q "AGENTS.md has an older or edited block" "$TMP/w"'
 
   fresh; printf '# mine\n' > "$P/AGENTS.md"; cp "$P/AGENTS.md" "$TMP/u"; wire

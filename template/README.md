@@ -34,7 +34,8 @@ No such file? This project does not use that part.
 ## Rules
 
 1. The log is append-only. Reply below an entry, never change it.
-2. Committed is not done: it is pushed, or the log says HOLD. Only the human lifts a HOLD.
+2. Push only if the human asked in this session or `PROJECT.md` says agents may. Otherwise
+   commit and end with HOLD. Only the human lifts a HOLD.
 3. The human decides what `PROJECT.md` lists under "Human gates".
 4. One agent writes a file at a time. Say in the log what you are about to edit.
 5. You answer for everything an agent you started produces.

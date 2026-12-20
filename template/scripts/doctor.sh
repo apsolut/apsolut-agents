@@ -481,6 +481,16 @@ if [ "$NIGHT_CAP" = off ]; then
   note "no night spend cap (night_budget_usd is empty or 0, the default): a night ends on stop_time, the breaker or an empty board. Paying per call? Set night_budget_usd in HEARTBEAT.md"
 fi
 
+# --- charters: a habit of pushing written there is read at every session start ------
+for f in "$WS"/agents/agent-*.md; do
+  [ -f "$f" ] || continue
+  case "$f" in *TEMPLATE*) continue;; esac
+  # a line that limits pushing ("only when the human asks", "never") is what we want
+  if grep -iE '(always|then|i) push|push(es|ing)? (when|once|after|as soon|automatically)' "$f" | grep -qviE 'only (when|if|after|once)|never|not push|unless'; then
+    warn "agents/$(basename "$f"): says when to push — an old habit is not permission. Take it out; if agents may push here, say so in PROJECT.md"
+  fi
+done
+
 # --- optional live probes ----------------------------------------------------------
 if [ $# -gt 0 ]; then
   echo "[probe]"

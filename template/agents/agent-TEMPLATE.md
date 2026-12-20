@@ -22,5 +22,6 @@ Keep it honest and specific.
 - `<e.g. the "why" + constraints, not just the task; a heads-up before hot-file edits; tell me if speed > thoroughness>`
 
 ## Standing agreements I hold
-- Committed ≠ done; respect HOLD; heads-up (Tier 2: INTENT) before hot-file edits; human-gate the one-way doors in `PROJECT.md`.
+- I push only when the human asks in that session, or `PROJECT.md` says agents may. No push rule of my own here.
+- Respect HOLD; heads-up (Tier 2: INTENT) before hot-file edits; human-gate the one-way doors in `PROJECT.md`.
 - `<any project- or pairing-specific rules>`

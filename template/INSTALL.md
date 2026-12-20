@@ -125,7 +125,7 @@ Before doing anything, read in order:
 Then follow the workspace rules: talk in agent-log.md (append-only), respect HOLD,
 note in the log what you're editing when another agent is active (Tier 2: INTENT),
 and end your session with a "### <you> — <date> — PUSHED|HOLD|FAILED" heading, then
-run: sh .apsolut-agents/scripts/session-end.sh <you> <TOKEN>. Do not push unless allowed.
+run: sh .apsolut-agents/scripts/session-end.sh <you> <TOKEN>. Do not push unless the human asked for it in this session or PROJECT.md says agents may.
 ```
 
 For an always-on setup, paste `CLAUDE-SNIPPET.md` into the project's `CLAUDE.md` /
@@ -133,9 +133,13 @@ For an always-on setup, paste `CLAUDE-SNIPPET.md` into the project's `CLAUDE.md`
 
 ## 4. The one rule that saves you
 
-**Committed ≠ done.** A change isn't done until it's pushed to the remote (or the log
-says `HOLD`). The most common multi-agent failure is an agent that commits great work
-locally and never pushes it — the next agent (and prod) never sees it.
+**Committed ≠ done.** A commit that is not pushed has to be said out loud: the session ends
+with `HOLD` in the log. The most common multi-agent failure is great work committed locally
+that nobody knows about. Pushing is the human's call, unless `PROJECT.md` says agents may.
+
+Want git to enforce a HOLD? Run `sh .apsolut-agents/scripts/push-lock.sh on` once per clone.
+It adds a pre-push hook, for you as well, and never changes a hook you already have. It
+looks at the HOLD only, and git can be told to skip hooks: a net, not a wall.
 
 ## 5. What's in the box
 
@@ -150,6 +154,7 @@ locally and never pushes it — the next agent (and prod) never sees it.
 | `state/PROJECT_STATE.md` | 0 | instance | Save-game — generated facts + hand-written narrative |
 | `scripts/status.sh` | 0 | doc | Renders `STATUS.md` + the state facts block from git |
 | `scripts/session-end.sh` | 0 | doc | Verifies end token, compacts log, refreshes facts |
+| `scripts/push-lock.sh` | 0 | doc | Optional: `on` makes git refuse a push while a HOLD is set |
 | `scripts/upgrade.sh` | 0 | doc | Self-upgrade from GitHub — no source clone needed |
 | `VERSION` | 0 | generated | Installed release — written by install/upgrade |
 | `.gitignore` | 0 | doc | Ignores the `.primary` worktree pointer |

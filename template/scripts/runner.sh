@@ -333,6 +333,15 @@ throttled() { # $1 output file, $2 rc
   [ "${2:-0}" -ne 0 ] || grep -q '"is_error"[[:space:]]*:[[:space:]]*true' "$1" 2>/dev/null || return 1
   command tail -40 "$1" 2>/dev/null | grep -qiE 'rate.?limit|quota (exceeded|reached)|usage limit|(session|weekly) limit|resource.?exhausted|overloaded|too many requests|service.{0,15}unavailable|internal server error|bad gateway|gateway time.?out|(http|status( code)?|api.?error|error.?code)[^0-9A-Za-z]{0,4}(429|50[0-4]|529)([^0-9]|$)'
 }
+# An account with no credits left (v0.16.1). Waiting does not bring them back, so this is
+# not throttled(): the agent is down until someone adds credits. The words are the CLIs'
+# own (codex, claude, grok, agy). One that names a time to come back is a quota. The
+# runner asks this only of its own probe, so a card about credits cannot trigger it.
+# delegate.sh has the same function.
+no_credit() { # $1 output file of a FAILED call
+  command tail -40 "$1" 2>/dev/null | grep -qiE 'out of credits|credit balance (is )?too low|insufficient_quota' || return 1
+  ! command tail -40 "$1" 2>/dev/null | grep -qiE 'resets? (in|at) |try again at'
+}
 # Seconds until a CLI says its quota is back, read from the last lines of a failed
 # call: "Resets in 4h28m30s" (agy), "try again at 3:04 PM" (codex), "resets 3:45pm"
 # (claude). Prints 0 when it names nothing a script can use (a date, "later").
@@ -688,6 +697,10 @@ probe_role() { # $1 agent → 0 when its CLI answers and can use a tool; else PR
   [ -z "$PROBE_WHY" ] && printf '%s' "$PROBE_OUT" | grep -q '"is_error"[[:space:]]*:[[:space:]]*true' && PROBE_WHY="returned is_error:true"
   [ -z "$PROBE_WHY" ] && printf '%s' "$PROBE_OUT" | grep -qE '"stopReason"[[:space:]]*:[[:space:]]*"cancelled"|"denied_actions"[[:space:]]*:[[:space:]]*\[\{' && PROBE_WHY="ended the turn early (cancelled, or a tool was denied)"
   [ -z "$PROBE_WHY" ] && { printf '%s' "$PROBE_OUT" | grep -q "$PROBE_WORD" || PROBE_WHY="answered but could not read a file: its tools are not working"; }
+  PROBE_FIX="sign it in again"
+  if [ "$pbrc" -ne 0 ] || [ "$PROBE_WHY" = "returned is_error:true" ]; then
+    if no_credit "$pbf"; then PROBE_WHY="failed: out of credits"; PROBE_FIX="add credits to its account"; fi
+  fi
   [ -z "$PROBE_WHY" ]
 }
 for r in $ROLES; do
@@ -1176,6 +1189,13 @@ research_round() { # 0 = done (or nothing to do), 4 = the researcher was set asi
     bench "$RAG" "$RSTG/.out" "the researcher's CLI is out of quota or throttled"
     return 4
   fi
+  case "$rrc" in 0|124|137) ;; *)
+    if [ "$rgot" -eq 0 ] && ! probe_role "$RAG"; then
+      echo $(( RR - 1 )) > "$RROUND_FILE"
+      mark_down "$RAG" 0 "the researcher's CLI $PROBE_WHY"
+      return 4
+    fi ;;
+  esac
   return 0
 }
 XROUND_FILE="$WS/runs/.explore-rounds-$DATE"; XNOPROG=0; LAST_KIND=plan
@@ -1840,6 +1860,10 @@ while :; do
     if throttled "$WS/runs/$ID-advice$N.out" "$arc"; then bench "$ADVISOR" "$WS/runs/$ID-advice$N.out" "the advisor's CLI is out of quota or throttled"; fi
     collect "$APW" "$AP"
     tree_moved "$WT" "$st0" && restore_tree "$WT" "$PRE" "$WS/runs/$ID-advice$N.stray.diff"
+    # failed with nothing to show: a CLI that is dead is not asked again at every retry
+    case "$arc" in 0|124|137) ;; *)
+      if [ ! -s "$AP" ] && agent_up "$ADVISOR" && ! probe_role "$ADVISOR"; then mark_down "$ADVISOR" 0 "the advisor's CLI $PROBE_WHY"; fi ;;
+    esac
     if [ -s "$AP" ]; then
       ADVICE=$(head -60 "$AP")
       trail advise "advisor $ADVISOR read the failure of $ID" "retry gets a second model's diagnosis" "runs/handoffs/$ID-advice$N.md" advised
@@ -1993,7 +2017,7 @@ while :; do
   if [ "$RC" -ne 0 ]; then
     if ! probe_role "$AGENT"; then
       unattempt
-      park "the $AGENT CLI stopped answering ($PROBE_WHY) — sign it in again" probe_role "$AGENT"
+      park "the $AGENT CLI stopped answering ($PROBE_WHY) — $PROBE_FIX" probe_role "$AGENT"
       continue
     fi
     fmode=$(md_first "$HF" "Failure mode")
@@ -2131,7 +2155,7 @@ while :; do
             if agent_up "$va"; then vnext=yes; fi
           done
           if [ "$vnext" = yes ]; then mark_down "$VAG" 0 "the verifier's CLI stopped answering ($PROBE_WHY)"; continue; fi
-          VPARK="the verifier CLI ($VAG) stopped answering ($PROBE_WHY) — sign it in again"; break
+          VPARK="the verifier CLI ($VAG) stopped answering ($PROBE_WHY) — $PROBE_FIX"; break
         fi
         VTRIED="$VTRIED $VAG"; VWHY="the verifier CLI ($VAG) exited $rcv"; continue
       fi

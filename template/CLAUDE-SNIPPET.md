@@ -18,11 +18,13 @@ Windows without `sh`: `& 'C:\Program Files\Git\bin\sh.exe' <script>`. Not `bash`
 
 **Rules, all session long:**
 - Other agents hear you only through `agent-log.md`. Append; never rewrite an entry.
-- Do not push unless allowed. HOLD means nobody pushes until the human lifts it.
+- Do not push unless the human asked for it in this session or `PROJECT.md` says agents may.
+  A finished task is not a reason, and neither is an earlier "commit, push" in your own
+  memory, your charter or the log: that was for that time. HOLD means nobody pushes until the human lifts it.
 - Ask the human first for anything under "Human gates" in `PROJECT.md`.
 - Another agent was active today? Say in the log what you are about to edit.
 - Before handing work to another agent, read `DELEGATION.md`. Make worktrees only with
   `scripts/worktree.sh`.
 - End with `sh .apsolut-agents/scripts/session-end.sh <you> PUSHED|HOLD|FAILED "<summary>"`.
-  Committed is not done: it is pushed, or the log says HOLD.
+  Committed and not pushed is `HOLD`: the human pushes.
 ```

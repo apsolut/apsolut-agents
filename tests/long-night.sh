@@ -31,6 +31,17 @@ printf 'You have hit your weekly limit · resets Mon 12:00am\nTry again later.\n
 check "a day or a date is not guessed at" '[ "$(reset_secs "$T/day")" = 0 ]'
 printf 'all tests passed\n' > "$T/none"
 check "no wait named is 0" '[ "$(reset_secs "$T/none")" = 0 ]'
+# each line is the CLI's own wording
+eval "$(sed -n '/^throttled() {/,/^}/p; /^no_credit() {/,/^}/p' "$RUNNER")"
+printf 'ERROR: Your workspace is out of credits. Add credits to continue.\n' > "$T/c1"
+printf 'Credit balance is too low\n' > "$T/c2"
+printf 'out of credits or over your spending limit. Add credits and retry.\n' > "$T/c3"
+printf '{"error":{"code":"insufficient_quota"}}\n' > "$T/c4"
+check "an empty account is told apart, for every CLI" 'no_credit "$T/c1" && no_credit "$T/c2" && no_credit "$T/c3" && no_credit "$T/c4"'
+check "and is never read as a limit that passes" '! throttled "$T/c1" 1 && ! throttled "$T/c2" 1 && ! throttled "$T/c3" 1 && ! throttled "$T/c4" 1'
+check "delegate.sh reads it the same way" '[ "$(sed -n "/^ *no_credit() {/,/^ *}/p" "$RUNNER" | sed "s/^ *//")" = "$(sed -n "/^ *no_credit() {/,/^ *}/p" "$ROOT/template/scripts/delegate.sh" | sed "s/^ *//")" ]'
+printf 'You are out of credits. Resets in 4h28m30s.\n' > "$T/c5"
+check "a quota that comes back is not an empty account" '! no_credit "$T/agy" && ! no_credit "$T/codex" && ! no_credit "$T/claude" && ! no_credit "$T/day" && ! no_credit "$T/c5"'
 fi
 
 if want L1; then
@@ -322,4 +333,65 @@ check "the decision is in the report as a question, once" 'grep -q "Question fro
 check "nothing was built on the guess" '! git -C "$R" cat-file -e "$(NB):d.txt" 2>/dev/null'
 fi
 
-suite_end long-night 94
+# --- an empty account (v0.16.1): waiting does not bring credits back --------------------
+if want L19; then
+echo "[L19] a verifier out of credits is set aside for the night and the next one judges"
+setup "a.txt and c.txt exist" 'test -f a.txt \&\& test -f c.txt' "cmd_fakew: sh $FAKE"
+hb "s|^verifier_agent: fakev$|verifier_agent: fakev fakew|; s|^cmd_fakev: .*|cmd_fakev: FAKE_NOCREDIT=$T/credit sh $FAKE|"
+echo "the independent verifier" > "$T/credit.on"
+card T-01 "make: a.txt"; card T-02 "make: c.txt"
+run
+check "exit 0 (goal met), no Andon" '[ "$RC" -eq 0 ] && grep -q "reason: goal met" "$(RP)" && [ ! -f "$W/ANDON" ]'
+check "the second verifier judged both cards, on their first attempt" 'grep -q "fakew judged T-01: test-verified" "$(TR)" && grep -q "fakew judged T-02: test-verified" "$(TR)" && [ "$(cat "$W/runs/.attempts-$(D)-T-01")" = 1 ]'
+check "the first is down until someone fixes it, and the trail says why" 'grep "set fakev aside until it is fixed" "$(TR)" | grep -q "out of credits"'
+fi
+
+if want L20; then
+echo "[L20] a worker lane out of credits waits for the human; the card is not a failed task"
+setup "a.txt exists" 'test -f a.txt' "human_wait_minutes: 0"
+hb "s|^cmd_fake: .*|cmd_fake: FAKE_NOCREDIT=$T/credit sh $FAKE|"
+echo "working alone and headless" > "$T/credit.on"
+card T-01 "make: a.txt"
+run
+check "exit 7, waiting on a human, no Andon" '[ "$RC" -eq 7 ] && grep -q "reason: waiting on a human" "$(RP)" && [ ! -f "$W/ANDON" ]'
+check "the card is waiting, with no attempt charged" 'grep -q "^status: waiting" "$W/work/T-01.md" && ! grep -q "^Blocked by:" "$W/work/T-01.md" && [ "$(cat "$W/runs/.attempts-$(D)-T-01" 2>/dev/null || echo 0)" = 0 ]'
+check "the report says to add credits, not to sign in" 'grep "reason: waiting on a human" "$(RP)" | grep -q "out of credits.*add credits" && ! grep -q "sign it in" "$(RP)"'
+run
+check "started again with the account still empty: refused, and it says why" '[ "$RC" -eq 1 ] && grep -q "out of credits" "$T/runner.out" && grep -q "preflight probe FAILED (fake).*out of credits" "$W/agent-log.md"'
+rm -f "$T/credit"
+run
+check "with credits again the same card lands" '[ "$RC" -eq 0 ] && grep -q "^integrated: $(NB)" "$W/work/T-01.md"'
+fi
+
+if want L21; then
+echo "[L21] an advisor out of credits is asked once, then the next one advises"
+setup "a.txt and c.txt exist" 'test -f a.txt \&\& test -f c.txt' "cmd_fakea: FAKE_NOCREDIT=TT/credit sh $FAKE
+cmd_fakew: sh $FAKE"
+hb "s|^advisor_agent: fakev$|advisor_agent: fakea fakew|; s|TT/credit|$T/credit|"
+echo "a read-only advisor" > "$T/credit.on"
+card T-01 "make: a.txt
+flaky: yes"
+card T-02 "make: c.txt
+flaky: yes"
+run
+check "both cards land" '[ "$RC" -eq 0 ] && grep -q "^integrated: $(NB)" "$W/work/T-01.md" && grep -q "^integrated: $(NB)" "$W/work/T-02.md"'
+check "the empty one is set aside and says why" 'grep "set fakea aside until it is fixed" "$(TR)" | grep -q "out of credits"'
+check "the next failure goes to the stand-in" 'grep -q "advisor fakew read the failure of T-02" "$(TR)"'
+fi
+
+if want L22; then
+echo "[L22] a researcher out of credits: the round is not spent and the next one looks it up"
+setup "a.txt exists explorer-decides" 'test -f a.txt' "cmd_faker: FAKE_NOCREDIT=TT/credit sh $FAKE
+cmd_fakew: sh $FAKE
+research_agent: faker fakew"
+hb "s|TT/credit|$T/credit|"
+echo "the night researcher" > "$T/credit.on"
+goal_line
+card T-01 "make: a.txt"
+runm --mode free
+check "exit 0" '[ "$RC" -eq 0 ]'
+check "the empty one is set aside and says why" 'grep "set faker aside until it is fixed" "$(TR)" | grep -q "out of credits"'
+check "the stand-in filed the brief" 'grep -q "filed brief d-name.md" "$(TR)"'
+fi
+
+suite_end long-night 112

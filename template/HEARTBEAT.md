@@ -56,6 +56,8 @@ park_poll_seconds: 300
 # name is left, the lane sleeps until the first one is due back, if that is inside
 # quota_wait_minutes and before stop_time. Otherwise the night ends with exit 7:
 # no card is blocked and no attempt is charged for a quota. 0 = never wait.
+# An account that is out of credits is not a quota: waiting does not help, so that CLI
+# is set aside until you add credits (v0.16.1).
 # Empty = 30 minutes in night mode default, and six hours in modes own and free
 # (GOAL.md night_mode), which are meant to last until stop_time.
 quota_wait_minutes:

@@ -3,6 +3,30 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## v0.16.1 — 2026-12-20
+
+### Fixed
+- **An empty account was read as something else.** "Out of credits" was unknown to the
+  scripts. A helper lost a round to it: `delegate.sh` now answers `NO CREDITS`, counts no
+  round, and says to use another helper or add credits. A night parked with the advice to
+  sign in again: it now says to add credits.
+- **A dead advisor or researcher was asked again and again.** One whose CLI fails and then
+  fails the probe is set aside, and the next name on its list takes over.
+- **Whether an agent may push was unclear.** "Do not push unless allowed" did not say by
+  whom, and "committed is not done" read as a push to push: in the eval, Grok pushed twice
+  without being asked, and wrote "push when green" into its own charter, which it reads at
+  every start. The charter template no longer suggests it, an earlier "commit, push" does
+  not count, and `doctor.sh` names a charter that says when to push. Now an agent pushes only when the human asked for it in that session
+  or `PROJECT.md` says agents may. If yours should push on their own, write that there.
+  Existing projects get the new text in their `CLAUDE.md` or `AGENTS.md` by deleting the
+  old block and running `install.sh` with `--wire` again.
+
+### Added
+- `scripts/push-lock.sh on`: optional. Git then refuses every push from that clone while a
+  HOLD is set. It never changes a pre-push hook you already have, and prints the line to
+  add instead. A push nobody asked for, with no HOLD set, is not stopped by it.
+- `tests/eval-rules.sh`: ten tasks that score whether an agent follows the written rules.
+
 ## v0.16.0 — 2026-12-20
 
 The main agent, the session you sit in, can be Codex, Grok or Antigravity as well as

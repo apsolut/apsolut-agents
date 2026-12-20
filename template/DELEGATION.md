@@ -214,6 +214,7 @@ rerun, and `rule` is a decision for the human, not for a delegate.
 | `no GNU timeout` or `no nohup` | The `sh` that ships inside some CLIs lacks them | Use the `sh` of Git for Windows (`README.md`). |
 | Round 3+ on the same card | Card is under-specified | Stop. Re-scope or take it yourself. More rounds make it worse. |
 | `THROTTLED` verdict | Provider rate limit / 5xx / quota — not the delegate's fault | Nothing to fix. It did **not** consume a round (the counter is rolled back) and nothing was charged to the ledger. Wait and re-dispatch. |
+| `NO CREDITS` verdict | The helper's account is empty | Waiting does not help. Give the card to another helper, or ask the human to add credits. It did **not** consume a round |
 | Delegate wandered outside its worktree | Weak card, wide `files:` | Branch assert catches it (`rc=97`); tighten `files:` and re-dispatch. |
 | Nothing in the output, immediate exit | Wrong `cmd_<agent>` — usually a missing `-p`/`exec` or a prompt-position mismatch | The prompt is appended as the last argument; check the CLI's headless invocation. |
 | `Not logged in` from a delegate, while your own terminal is signed in | `cmd_` contains `--bare` (or another flag that skips OAuth / the keychain) | Remove it. `claude --bare` does not see the claude.ai login. `doctor.sh` flags `--bare`. |

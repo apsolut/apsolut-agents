@@ -86,6 +86,13 @@ if [ -n "${FAKE_QUOTA:-}" ]; then
     fi
   fi
 fi
+# Credits: $FAKE_NOCREDIT names a file. While it exists every call fails the way codex
+# does when its account is empty, the probe included. $FAKE_NOCREDIT.on holds words from
+# a prompt: the first call whose prompt has them is the one that finds the account empty.
+if [ -n "${FAKE_NOCREDIT:-}" ]; then
+  if [ -s "$FAKE_NOCREDIT.on" ] && has "$(cat "$FAKE_NOCREDIT.on")"; then rm -f "$FAKE_NOCREDIT.on"; : > "$FAKE_NOCREDIT"; fi
+  if [ -f "$FAKE_NOCREDIT" ]; then echo "ERROR: Your workspace is out of credits. Add credits to continue." >&2; exit 1; fi
+fi
 # Broken tools: $FAKE_NOTOOLS names a file. While it exists the CLI answers and exits
 # 0, and every tool call "fails", the way a broken hook makes it: nothing is read and
 # nothing is written. A card note "notools: yes" breaks them on the worker's call (once).
@@ -294,7 +301,7 @@ EOF
   else
     printf '%s\n' "$H" > "$hf"
   fi
-  has "chatty: yes" && echo "tests: HTTP 429 rate limit exceeded / 500 Internal Server Error (expected in this suite)"
+  has "chatty: yes" && echo "tests: HTTP 429 rate limit exceeded / 500 Internal Server Error / out of credits (expected in this suite)"
   echo '{"total_cost_usd": 0.05}'
   ;;
 *) echo "fake-agent: unknown role" >&2; exit 3 ;;
