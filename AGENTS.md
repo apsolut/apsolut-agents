@@ -33,6 +33,7 @@ Work on `edge`. `main` is what `install.sh` serves to users.
 ```bash
 sh tests/gate.sh                # "green" for this repo, takes a minute or so
 sh tests/lead.sh                # a day with a main agent and helpers, a few minutes
+AGENT_CMD='…' sh tests/eval-rules.sh   # do real agents follow the rules? Uses quota: ask first
 sh tests/gate.sh --full         # every suite, most of an hour on Windows
 ONLY="L2 L4" sh tests/long-night.sh   # single scenarios
 ```

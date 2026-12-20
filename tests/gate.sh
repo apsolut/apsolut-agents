@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT — (c) 2026 Aleksandar Perisic (apsolut) — https://github.com/apsolut/apsolut-agents
 # tests/gate.sh — what "green" means for this repo, in one place. CI runs this file too.
 #   sh tests/gate.sh          the fast checks (about a minute): run it before every commit
-#   sh tests/gate.sh --full   those, then the five suites one after another (most of an hour on Windows)
+#   sh tests/gate.sh --full   those, then the six suites one after another (most of an hour on Windows)
 # The last line says what did NOT run. GATE_STRICT=1 (CI) turns a check that could not
 # run into a failure. Exit 0 green, 1 red.
 set -eu
@@ -118,6 +118,7 @@ s_wire() {
   fresh; mkdir "$P/.claude"; printf '@AGENTS.md\n' > "$P/.claude/CLAUDE.md"; wire
   must "and one that points at another file does not count" '[ "$(hits "$P/.claude/CLAUDE.md")" = 1 ] && [ "$(hits "$P/AGENTS.md")" = 1 ]'
 }
+s_eval() { env -u ONLY -u AGENT_CMD -u REF sh tests/eval-rules.sh; }
 s_lead() { env -u ONLY sh tests/lead.sh; }
 s_goal() { env -u ONLY sh tests/goal-loop.sh; }
 s_long() { env -u ONLY sh tests/long-night.sh; }
@@ -136,11 +137,12 @@ step "wire leaves the user's own instruction files intact" s_wire
 NOT=""
 if [ "$FULL" = yes ]; then
   step "a day with a main agent" s_lead
+  step "the rules eval scores right" s_eval
   step "goal loop" s_goal
   step "long night" s_long
   step "two lanes, four rounds" s_lanes
   step "planted faults, script guards only" s_planted
-else NOT="; the five suites (--full)"; fi
+else NOT="; the six suites (--full)"; fi
 [ -z "$SKIP" ] || NOT="$SKIP$NOT"
 [ -z "$SKIP" ] || [ "${GATE_STRICT:-0}" != 1 ] || RED="$RED; could not run in strict mode:${SKIP#;}"
 if [ -n "$RED" ]; then echo "gate: RED —${RED#;}${NOT:+ — NOT RUN:${NOT#;}}"; exit 1; fi

@@ -33,5 +33,7 @@ jobs:
         run: sh tests/long-night.sh
       - name: a day with a main agent that hands cards to helpers
         run: sh tests/lead.sh
+      - name: the rules eval scores right (scripted agents, no model)
+        run: sh tests/eval-rules.sh
       - name: two lanes started together, four rounds
         run: sh tests/stress-two-lanes.sh 4
