@@ -29,6 +29,13 @@ attended session has been run with them yet. `tests/lead.sh` covers the fixes.
   night runner's rule, and a helper stopped by our own timeout is never called throttled.
 
 ### Changed
+- **Less to read at the start of a session.** The block for `CLAUDE.md`/`AGENTS.md`, the
+  workspace `README.md`, `PROJECT.md` and `PROJECT_STATE.md` are about half as long. The
+  README is a map now; details stay in the file each row names. `tests/gate.sh` fails when
+  they grow past a limit. Your own `PROJECT.md` and `PROJECT_STATE.md` are not touched, and
+  `--wire` says how to get the shorter block.
+- **Rules are repeated where they apply.** `delegate.sh` says to read the diff when a helper
+  is green, and `session-end.sh` to start the next task in a fresh session.
 - **`--wire` gives every CLI the block.** It adds an `AGENTS.md` when you have only a
   `CLAUDE.md`, uses `.claude/CLAUDE.md` if that is yours, keeps Windows line ends, and
   writes the block once where one file imports the other. Your own text is never touched.

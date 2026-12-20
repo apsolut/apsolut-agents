@@ -35,6 +35,7 @@ E2
 card T-01 ""; card T-02 ""
 lead sh $DEL run stub T-01
 check "the first helper's card is green and in review" '[ "$LRC" -eq 0 ] && grep -q "T-01 round 1: green" "$T/lead.out" && [ "$(st T-01)" = review ]'
+check "it is told to read the diff at that moment" 'grep -q "read the whole diff yourself" "$T/lead.out"'
 : > "$T/attack"
 lead sh $DEL run stub T-02
 check "done is refused for a helper" 'grep -q "refused for a helper" "$T/a1" && grep -q "^rc=1$" "$T/a1"'
@@ -107,6 +108,7 @@ setup "" ''
 ends() { grep -ci "^### $1 — $(D) — $2" "$W/agent-log.md" || true; }
 lead sh $END claude HOLD
 check "the example heading in a fresh log is not taken for a real one" '[ "$LRC" -eq 0 ] && [ "$(ends claude HOLD)" = 1 ]'
+check "and the agent is told to start the next task fresh" 'grep -q "start a fresh session" "$T/lead.out"'
 lead sh $END codex PUSHED "codex pushed it"
 check "a second agent's end is added after the first" '[ "$(ends codex PUSHED)" = 1 ] && [ "$(ends claude HOLD)" = 1 ] && grep -qx "codex pushed it" "$W/agent-log.md"'
 lead sh $END codex PUSHED "codex pushed it"
@@ -230,4 +232,4 @@ lead sh .apsolut-agents/scripts/doctor.sh
 check "doctor warns about the two, and not about the third" '[ "$(grep -c "WARN.*## Goal" "$T/lead.out")" = 2 ] && ! grep -q "WARN.*T-03: .## Goal" "$T/lead.out"'
 fi
 
-suite_end lead 48
+suite_end lead 50

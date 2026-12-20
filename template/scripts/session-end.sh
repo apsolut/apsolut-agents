@@ -101,4 +101,5 @@ if [ "$OPEN" -gt 1 ]; then
   sh "$WS/scripts/worktree.sh" review || true
 fi
 [ "$TOKEN" = HOLD ] && echo "note: HOLD stands — only the human lifts it"
+echo "next task: start a fresh session. State and log carry over; a long session follows its rules less well"
 exit 0

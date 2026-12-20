@@ -63,6 +63,16 @@ s_install() {
   test "$(grep -c 'apsolut-agents:begin' "$T/AGENTS.md")" = 1
   test "$(cat "$T/.apsolut-agents/VERSION")" = "$(cat VERSION)" || { echo "VERSION not stamped"; return 1; }
 }
+# What every agent reads at the start of every session. A new rule here has to replace an
+# old one: instructions that pile up are followed less well. Raise a number only on purpose.
+s_startup() {
+  sed -n '/^```markdown$/,/^```$/p' template/CLAUDE-SNIPPET.md | sed '1d;$d' > "$TMP/block"
+  size() { [ "$(wc -w < "$2")" -le "$3" ] || { echo "$1 has $(wc -w < "$2") words, the limit is $3: move or delete something"; return 1; }; }
+  size "the block" "$TMP/block" 230 || return 1
+  size template/README.md template/README.md 420 || return 1
+  cat "$TMP/block" template/README.md template/PROJECT.md template/state/PROJECT_STATE.md > "$TMP/all"
+  size "the start-up reading (block, README, PROJECT, PROJECT_STATE)" "$TMP/all" 1000
+}
 # --wire in projects that already have their own instruction files (most do)
 s_wire() {
   B='apsolut-agents:begin'; n=0
@@ -83,7 +93,7 @@ s_wire() {
   must "only CLAUDE.md: kept and appended, AGENTS.md added" 'intact "$TMP/u" "$P/CLAUDE.md" && [ "$(hits "$P/CLAUDE.md")" = 1 ] && [ "$(hits "$P/AGENTS.md")" = 1 ] && grep -qx "no line end" "$P/CLAUDE.md"'
   cp "$P/CLAUDE.md" "$TMP/c"; cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
   must "a second run changes nothing" 'cmp -s "$TMP/c" "$P/CLAUDE.md" && cmp -s "$TMP/a" "$P/AGENTS.md"'
-  sed -i 's/^Do not push unless allowed\.$/my own edit/' "$P/AGENTS.md"; cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
+  sed -i 's/^- Do not push unless allowed\..*/- my own edit/' "$P/AGENTS.md"; cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
   must "an edited block is left alone, and named" 'cmp -s "$TMP/a" "$P/AGENTS.md" && grep -q "AGENTS.md has an older or edited block" "$TMP/w"'
 
   fresh; printf '# mine\n' > "$P/AGENTS.md"; cp "$P/AGENTS.md" "$TMP/u"; wire
@@ -120,6 +130,7 @@ step "shellcheck finds no error" s_shellcheck
 step "every template .md has a tier label" s_labels
 step "no stale locks/ reference in template/" s_locks
 step "nothing of this repo leaks into template/" s_leak
+step "start-up reading stays small" s_startup
 step "install, refresh and wire" s_install
 step "wire leaves the user's own instruction files intact" s_wire
 NOT=""

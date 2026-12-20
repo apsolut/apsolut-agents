@@ -39,6 +39,8 @@ throwaway project, headless. Watch the first real session.
   is told when it ends: `delegate.sh status` says so.
 - **Your shell tool gave up waiting?** The helper is still running. Use `status` and
   `tail`, or `stop <id>`. A second `run` answers "already claimed".
+- **One batch of cards, then a fresh session.** Agents follow their instructions less well
+  as a session grows. `session-end.sh` saves the state, and the next session starts there.
 - **Your CLI's own subagents** are outside every cap here. Fine for reading; give work
   that changes code to `delegate.sh`.
 

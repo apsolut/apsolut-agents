@@ -464,6 +464,11 @@ $(cat "$CARD")"
   echo "$ID round $ROUND: $VERDICT (rc=$RC, $NCOMMITS commit(s), ${DIFFSTAT:-no diff})"
   echo "  output:  runs/$(basename "$OUT")"
   echo "  branch:  $BR  (unmerged — nothing was pushed)"
+  # rules read at the start of a long session fade, so say them where they apply
+  case "$VERDICT" in green|unverified)
+    echo "  before you land it: read the whole diff yourself. Green means the checks passed, not"
+    echo "           that it does what the card asks. Then log what you accepted and what you did not." ;;
+  esac
   case "$VERDICT" in
     green)      echo "  next:    sh .apsolut-agents/scripts/worktree.sh review $ID"
                 echo "           then, if you accept it: sh .apsolut-agents/scripts/worktree.sh done $ID --merge" ;;

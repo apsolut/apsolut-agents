@@ -48,7 +48,7 @@ ceremony: the token is the contract, the script does the bookkeeping.
 - **Facts block** (between `<!-- facts:begin -->` and `<!-- facts:end -->`) — branch,
   ahead/behind, dirty count, recent commits, last session token, worktrees. Written by
   `scripts/status.sh`. **Never hand-edit it**; it cannot go stale because it is derived.
-- **Narrative** (everything else) — HOLD + why, ownership summary, blockers, top-3 next
+- **Narrative** (everything else) — HOLD + why, ownership summary, blockers, next
   actions, do-not-undo. Hand-edit **when it changes**, not on a schedule. HOLD stays
   human-written: no script can know the human lifted it.
 
