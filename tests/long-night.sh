@@ -39,7 +39,9 @@ printf 'out of credits or over your spending limit. Add credits and retry.\n' > 
 printf '{"error":{"code":"insufficient_quota"}}\n' > "$T/c4"
 check "an empty account is told apart, for every CLI" 'no_credit "$T/c1" && no_credit "$T/c2" && no_credit "$T/c3" && no_credit "$T/c4"'
 check "and is never read as a limit that passes" '! throttled "$T/c1" 1 && ! throttled "$T/c2" 1 && ! throttled "$T/c3" 1 && ! throttled "$T/c4" 1'
-check "delegate.sh reads it the same way" '[ "$(sed -n "/^ *no_credit() {/,/^ *}/p" "$RUNNER" | sed "s/^ *//")" = "$(sed -n "/^ *no_credit() {/,/^ *}/p" "$ROOT/template/scripts/delegate.sh" | sed "s/^ *//")" ]'
+# a function, because bash 3.2 (macOS) expands a {x,y} inside "$( "..." )"
+ncf() { sed -n '/^ *no_credit() {/,/^ *}/p' "$1" | sed 's/^ *//'; }
+check "delegate.sh reads it the same way" '[ -n "$(ncf "$RUNNER")" ] && [ "$(ncf "$RUNNER")" = "$(ncf "$ROOT/template/scripts/delegate.sh")" ]'
 printf 'You are out of credits. Resets in 4h28m30s.\n' > "$T/c5"
 printf '{"type":"result","subtype":"error","finalText":"","error":"Insufficient credits. Buy credits: https://example.invalid"}\n' > "$T/cc1"
 printf "You've reached your weekly usage limit. Resets in 3d 4h (Fri 9:15 PM).\n" > "$T/cc2"
