@@ -20,6 +20,13 @@ or the agent you are working with does after reading the diff.
 
 No server, no daemon, no framework. Markdown + git + POSIX sh (Git Bash on Windows).
 
+**macOS is in testing**, on the [`osx` branch](https://github.com/apsolut/apsolut-agents/tree/osx).
+All tests pass on a Mac in CI, but no real night has run on one yet. To try it, run
+`brew install coreutils`, clone with `git clone -b osx https://github.com/apsolut/apsolut-agents.git`
+and run `sh install.sh <project> --wire` from the clone. Do not run `upgrade.sh` yet: it
+installs the version from `main`. Tell us how it went in an
+[issue](https://github.com/apsolut/apsolut-agents/issues).
+
 ## All you need
 
 Say this to your AI, inside your project:
