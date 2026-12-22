@@ -49,7 +49,7 @@ if [ -f "$WS/.primary" ]; then
 fi
 REPO=$(git -C "$WS" rev-parse --show-toplevel)
 HB="$WS/HEARTBEAT.md"; LOG="$WS/agent-log.md"; GOALF="$WS/GOAL.md"
-mkdir -p "$WS/claims" "$WS/runs"
+mkdir -p "$WS/claims" "$WS/runs" "$WS/reports"
 # The night's identity outlives a crash: a runner restarted after midnight keeps the
 # night that is still open (same branch, same spend ledger, same round count) instead
 # of opening a fresh night from the default branch. finish() closes it.
@@ -66,7 +66,7 @@ if [ -f "$NIGHTF" ]; then
 fi
 # a new night starts with no lane results; a lane joining an open night keeps the others'
 [ "$REUSED" = yes ] || { echo "$DATE $NOW" > "$NIGHTF"; rm -f "$WS/runs/.lane-end-$DATE-"*; }
-REPORT="$WS/runs/night-$DATE.md"; SPENDF="$WS/runs/.spend-$DATE"
+REPORT="$WS/reports/$DATE.md"; SPENDF="$WS/runs/.spend-$DATE"
 # written before a merge into the night branch, removed once the merge is rolled back
 # or the card is marked integrated: "<night branch> <tip before the merge> <card id>"
 INTEGJ="$WS/runs/.integrating-$DATE"
@@ -201,6 +201,11 @@ NIGHT_ID="NIGHT-$DATE"; NIGHT_CARD="$WS/work/$NIGHT_ID.md"; NIGHT_BR=""; NIGHT_W
 EXCL="$(git -C "$REPO" rev-parse --git-common-dir)/info/exclude"
 case "$EXCL" in /*|?:*) ;; *) EXCL="$REPO/$EXCL";; esac
 mkdir -p "$(dirname "$EXCL")"; grep -qx "/$OUTD/" "$EXCL" 2>/dev/null || echo "/$OUTD/" >> "$EXCL"
+# Command Code writes an empty taste file into every folder it works in. A project that
+# keeps .commandcode/ in git is left alone.
+if grep -qE '^cmd_[^:]*:.*(cmdc|commandcode|command-code) ' "$WS/HEARTBEAT.md" 2>/dev/null && [ -z "$(git -C "$REPO" ls-files .commandcode)" ]; then
+  grep -qx "/.commandcode/taste/" "$EXCL" 2>/dev/null || echo "/.commandcode/taste/" >> "$EXCL"
+fi
 
 ROLES="$AGENT"
 for r in $VERIFIERS $RISK_VERIFIERS $ADVISORS $REVIEWERS; do ROLES="$ROLES $r"; done
@@ -317,7 +322,7 @@ cli_stop() { # $1 output file
   t=$(command tail -40 "$1" 2>/dev/null || true)
   case "$t" in
     *'"subtype":"error_max_budget_usd"'*|*'"subtype": "error_max_budget_usd"'*) echo budget ;;
-    *'"subtype":"error_max_turns"'*|*'"subtype": "error_max_turns"'*) echo turns ;;
+    *'"subtype":"error_max_turns"'*|*'"subtype": "error_max_turns"'*|*'"subtype":"max_turns"'*) echo turns ;;
     *'"finished_reason":"print_timeout"'*|*'"finished_reason": "print_timeout"'*) echo timeout ;;
     *'"stopReason":"cancelled"'*|*'"stopReason": "cancelled"'*|*'"denied_actions":[{'*|*'"denied_actions": [{'*) echo cancelled ;;
     *) if printf '%s' "$t" | grep -q '"is_error"[[:space:]]*:[[:space:]]*true'; then echo error; fi ;;
@@ -332,7 +337,7 @@ t_min() { echo $(( ( $(date +%s) - T0 + 59 ) / 60 )); }
 throttled() { # $1 output file, $2 rc
   case "${2:-0}" in 124|137) return 1;; esac   # our own timeout kill, not the provider
   [ "${2:-0}" -ne 0 ] || grep -q '"is_error"[[:space:]]*:[[:space:]]*true' "$1" 2>/dev/null || return 1
-  command tail -40 "$1" 2>/dev/null | grep -qiE 'rate.?limit|quota (exceeded|reached)|usage limit|(session|weekly) limit|resource.?exhausted|overloaded|too many requests|service.{0,15}unavailable|internal server error|bad gateway|gateway time.?out|(http|status( code)?|api.?error|error.?code)[^0-9A-Za-z]{0,4}(429|50[0-4]|529)([^0-9]|$)'
+  command tail -40 "$1" 2>/dev/null | grep -qiE 'rate.?limit|quota (exceeded|reached)|usage limit|today.s limit on|(session|weekly) limit|resource.?exhausted|overloaded|too many requests|service.{0,15}unavailable|internal server error|bad gateway|gateway time.?out|(http|status( code)?|api.?error|error.?code)[^0-9A-Za-z]{0,4}(429|50[0-4]|529)([^0-9]|$)'
 }
 # An account with no credits left (v0.16.1). Waiting does not bring them back, so this is
 # not throttled(): the agent is down until someone adds credits. The words are the CLIs'
@@ -340,7 +345,7 @@ throttled() { # $1 output file, $2 rc
 # runner asks this only of its own probe, so a card about credits cannot trigger it.
 # delegate.sh has the same function.
 no_credit() { # $1 output file of a FAILED call
-  command tail -40 "$1" 2>/dev/null | grep -qiE 'out of credits|credit balance (is )?too low|insufficient_quota' || return 1
+  command tail -40 "$1" 2>/dev/null | grep -qiE 'out of credits|insufficient credits|credits exhausted|credit balance (is )?too low|insufficient_quota' || return 1
   ! command tail -40 "$1" 2>/dev/null | grep -qiE 'resets? (in|at) |try again at'
 }
 # Seconds until a CLI says its quota is back, read from the last lines of a failed
@@ -350,11 +355,11 @@ reset_secs() { # $1 output file
   command tail -40 "$1" 2>/dev/null | awk -v now="$(date +%H:%M:%S)" '
     BEGIN { split(now, n, ":"); nowsec = n[1]*3600 + n[2]*60 + n[3]; best = 0 }
     { l = tolower($0)
-      if (match(l, /resets? in [0-9]+[hms][0-9hms ]*/)) {
+      if (match(l, /resets? in [0-9]+[dhms][0-9dhms ]*/)) {
         d = substr(l, RSTART, RLENGTH); sub(/resets? in /, "", d); s = 0
-        while (match(d, /[0-9]+[hms]/)) {
+        while (match(d, /[0-9]+[dhms]/)) {
           v = substr(d, RSTART, RLENGTH-1) + 0; u = substr(d, RSTART+RLENGTH-1, 1)
-          s += (u == "h" ? v*3600 : (u == "m" ? v*60 : v)); d = substr(d, RSTART+RLENGTH) }
+          s += (u == "d" ? v*86400 : u == "h" ? v*3600 : (u == "m" ? v*60 : v)); d = substr(d, RSTART+RLENGTH) }
         if (s > 0) best = s
       } else if (match(l, /(try again at|resets at|resets) [0-9]+(:[0-9][0-9])? ?(am|pm)/)) {
         t = substr(l, RSTART, RLENGTH); sub(/^(try again at|resets at|resets) /, "", t)
@@ -1469,12 +1474,12 @@ finish() { # $1 reason, $2 exit code
     else
       # the old file cannot be replaced (open in another program?): this night's
       # report is the new file, and everything below names that one
-      tick "could not replace runs/$(basename "$REPORT") — this night's report is runs/$(basename "$REPORT").tmp.$$"
+      tick "could not replace reports/$(basename "$REPORT") — this night's report is reports/$(basename "$REPORT").tmp.$$"
       REPORT="$REPORT.tmp.$$"
     fi
   fi
   if [ "$RLOCK" = yes ]; then unlock .report; fi
-  trail stop "ended the night" "$1" "runs/$(basename "$REPORT")" "spend \$$(spent)"
+  trail stop "ended the night" "$1" "reports/$(basename "$REPORT")" "spend \$$(spent)"
   # cross-model morning audit of the trail (show-me-your-work's "Attention" section).
   # Only the last lane standing runs it: it then sees the whole night, and two lanes
   # never write the same review files at once.
@@ -1510,7 +1515,7 @@ finish() { # $1 reason, $2 exit code
     fi
   fi
   [ "$others" = no ] && rm -f "$NIGHTF"
-  tick "night end: $1 (report: runs/$(basename "$REPORT"))"
+  tick "night end: $1 (report: reports/$(basename "$REPORT"))"
   notify "ended: $1 — spend \$$(spent). Report ready."
   sh "$WS/scripts/status.sh" >/dev/null 2>&1 || true
   FINISHED=yes

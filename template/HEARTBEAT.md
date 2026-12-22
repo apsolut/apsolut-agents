@@ -224,11 +224,17 @@ notify_url:
 ##   run against a real limit: the CLI can wait out its own plan limit when the line
 ##   starts with   CLAUDE_CODE_RETRY_WATCHDOG=1 CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS=3600000
 ##   (one hour here; a reset further away fails the call at once, as without it).
+## - Command Code (checked against 1.100.1) is `cmdc` here: its other name, `cmd`, is the
+##   Windows command prompt. Headless it cannot write without --yolo. It stops after 100
+##   turns unless --max-turns says more, prints tokens and no cost, and has no flag that
+##   switches its subagents off. The model is the one set in it, or add -m <model>.
 ## - codex 0.168 deprecates `--disable multi_agent`; `-c agents.enabled=false` is the
 ##   switch its docs name. The old flag still holds on 0.167.
 prompt_claude: stdin
 cmd_claude: claude -p --dangerously-skip-permissions --disallowedTools Agent,Task --max-budget-usd $APSOLUT_CALL_BUDGET_USD --output-format json
 cmd_grok: GROK_CLAUDE_MCPS_ENABLED=0 GROK_CLAUDE_HOOKS_ENABLED=0 GROK_CLAUDE_SKILLS_ENABLED=0 GROK_CLAUDE_RULES_ENABLED=0 GROK_CLAUDE_AGENTS_ENABLED=0 grok --always-approve --no-subagents --output-format json -p
+prompt_commandcode: stdin
+cmd_commandcode: cmdc -p --yolo --skip-onboarding --no-auto-update --max-turns 400 --output-format json
 cmd_agy: agy --dangerously-skip-permissions --output-format json --print-timeout ${APSOLUT_SOFT_TIMEOUT_MIN}m -p
 ## reader is the researcher (research_agent above), not a worker lane. --restricted takes
 ## away the shell, keeps its file tools inside its own empty folder and refuses the

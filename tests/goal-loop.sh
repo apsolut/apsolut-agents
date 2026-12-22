@@ -15,7 +15,7 @@ setup "a.txt and b.txt exist" 'test -f a.txt \&\& test -f b.txt'
 card T-01 "make: a.txt"
 run
 check "exit 0 (goal met)" '[ "$RC" -eq 0 ]'
-check "report says goal met" 'grep -q "reason: goal met" "$W/runs/night-$(date +%Y-%m-%d).md"'
+check "report says goal met" 'grep -q "reason: goal met" "$W/reports/$(date +%Y-%m-%d).md"'
 check "default branch never moved" '[ "$(git -C "$R" rev-parse main)" = "$MAIN0" ]'
 check "night branch holds a.txt and b.txt" 'git -C "$R" cat-file -e "$(NB):a.txt" && git -C "$R" cat-file -e "$(NB):b.txt"'
 check "T-01 integrated and test-verified" '[ "$(sed -n "s/^verified: //p" "$W/work/T-01.md")" = test-verified ] && grep -q "^integrated: $(NB)" "$W/work/T-01.md"'
@@ -28,7 +28,7 @@ check "role output folder is git-ignored, never committed" '! git -C "$R" log --
 check "one merge commit per card on the night branch" '[ "$(git -C "$R" rev-list --merges --count "main..$(NB)")" -eq 2 ]'
 check "NIGHT card left in review" 'grep -q "^status: review" "$W/work/NIGHT-$(date +%Y-%m-%d).md"'
 check "trail has verify, integrate, plan and goal rows" 'for p in verify integrate plan goal; do cut -f3 "$W/runs/trail-$(date +%Y-%m-%d).tsv" | grep -qx "$p" || exit 1; done'
-check "reviewer attention appended to the report" 'grep -q "^## Attention" "$W/runs/night-$(date +%Y-%m-%d).md"'
+check "reviewer attention appended to the report" 'grep -q "^## Attention" "$W/reports/$(date +%Y-%m-%d).md"'
 check "the reviewer read a snapshot and it is gone" '[ "$(git -C "$R" worktree list | grep -c "/review")" -eq 0 ]'
 check "morning merge lands the night" '( cd "$R" && sh .apsolut-agents/scripts/worktree.sh done "NIGHT-$(date +%Y-%m-%d)" --merge ) >/dev/null 2>&1 && git -C "$R" cat-file -e main:b.txt'
 
@@ -65,7 +65,7 @@ echo "[5] planner STUCK ends the night for a human"
 setup "stuck-please" 'test -f never.txt'
 run
 check "exit 6" '[ "$RC" -eq 6 ]'
-check "STUCK writeup filed and in the report" '[ -s "$W/runs/STUCK-$(date +%Y-%m-%d).md" ] && grep -q "Planner is stuck" "$W/runs/night-$(date +%Y-%m-%d).md"'
+check "STUCK writeup filed and in the report" '[ -s "$W/runs/STUCK-$(date +%Y-%m-%d).md" ] && grep -q "Planner is stuck" "$W/reports/$(date +%Y-%m-%d).md"'
 
 echo "[6] agent-declared dead end blocks without a retry"
 setup "" ''
@@ -80,7 +80,7 @@ echo "[7] plain board mode (no done_cmd) is unchanged: no night branch"
 setup "" ''
 card T-01 "make: a.txt"
 run
-check "exit 0 (board empty)" '[ "$RC" -eq 0 ] && grep -q "reason: board empty" "$W/runs/night-$(date +%Y-%m-%d).md"'
+check "exit 0 (board empty)" '[ "$RC" -eq 0 ] && grep -q "reason: board empty" "$W/reports/$(date +%Y-%m-%d).md"'
 check "card in review on its own branch, no night branch" 'grep -q "^status: review" "$W/work/T-01.md" && ! git -C "$R" rev-parse -q --verify "$(NB)" >/dev/null'
 
 echo "[8] provider-error words in a SUCCESSFUL run are not a throttle; big prompts go by pointer"
@@ -98,7 +98,7 @@ cheat: yes"
 run
 check "card blocked, never integrated" 'grep -q "^status: blocked" "$W/work/T-01.md" && ! git -C "$R" cat-file -e "$(NB):a.txt" 2>/dev/null'
 check "reason names the protected path" 'grep -q "protected path(s): run-tests.sh" "$W/work/T-01.md"'
-check "blocked by a rule, and the report says so" 'grep -qx "Blocked by: rule" "$W/work/T-01.md" && grep -q "T-01 blocked (by: rule)" "$W/runs/night-$(D).md"'
+check "blocked by a rule, and the report says so" 'grep -qx "Blocked by: rule" "$W/work/T-01.md" && grep -q "T-01 blocked (by: rule)" "$W/reports/$(D).md"'
 
 echo "[10] symptom patches are red: an added .skip fails the attempt"
 setup "" ''
@@ -124,7 +124,7 @@ card T-01 "make: a.txt
 stdout-handoff: yes"
 card T-02 "make: b.txt"
 run --once
-check "exit 0 after one card" '[ "$RC" -eq 0 ] && grep -q "reason: once" "$W/runs/night-$(D).md"'
+check "exit 0 after one card" '[ "$RC" -eq 0 ] && grep -q "reason: once" "$W/reports/$(D).md"'
 check "T-01 blocked from the printed handoff, T-02 untouched" 'grep -q "^status: blocked" "$W/work/T-01.md" && grep -q "dead end" "$W/work/T-01.md" && grep -q "^status: waiting" "$W/work/T-02.md"'
 
 echo "[13] a call that hits its budget cap is blocked, not retried; the cap reaches the CLI"
@@ -167,7 +167,7 @@ sed -i 's/^verifier_agent: fakev$//' "$W/HEARTBEAT.md"
 card T-01 "make: a.txt" "check: test -f a.txt"; sed -i 's/^risk: \[\]$/risk: [schema]/' "$W/work/T-01.md"
 run
 check "green, in review, marked risk-unverified, not integrated" 'grep -q "^status: review" "$W/work/T-01.md" && grep -q "^verified: risk-unverified" "$W/work/T-01.md" && ! grep -q "^integrated: $(NB)" "$W/work/T-01.md"'
-check "the report hands it to the human" 'grep -q "T-01 green, but it carries a risk tag" "$W/runs/night-$(D).md"'
+check "the report hands it to the human" 'grep -q "T-01 green, but it carries a risk tag" "$W/reports/$(D).md"'
 
 echo "[18] intake.sh: labelled GitHub issues become draft cards"
 setup "" ''
@@ -207,7 +207,7 @@ signing
 run
 check "exit 7 (waiting on a human)" '[ "$RC" -eq 7 ]'
 check "no worker was called and the card is still waiting" '[ ! -f "$W/runs/T-01-attempt1.out" ] && grep -q "^status: waiting" "$W/work/T-01.md"'
-check "the report says what to unlock" 'grep -q "Lane parked, waiting on a human: commits cannot be signed" "$W/runs/night-$(D).md"'
+check "the report says what to unlock" 'grep -q "Lane parked, waiting on a human: commits cannot be signed" "$W/reports/$(D).md"'
 
 echo "[21] a worker CLI that loses its login parks the lane; the card keeps its attempt"
 setup "a.txt exists" 'test -f a.txt' "human_wait_minutes: 0"
@@ -217,7 +217,7 @@ logout: yes"
 run
 check "exit 7 (waiting on a human)" '[ "$RC" -eq 7 ]'
 check "the card is waiting, not blocked, with no attempt used" 'grep -q "^status: waiting" "$W/work/T-01.md" && ! grep -q "^Blocked by:" "$W/work/T-01.md" && [ "$(cat "$W/runs/.attempts-$(D)-T-01")" = 0 ]'
-check "the report names the CLI" 'grep -q "the fake CLI stopped answering" "$W/runs/night-$(D).md"'
+check "the report names the CLI" 'grep -q "the fake CLI stopped answering" "$W/reports/$(D).md"'
 
 echo "[22] a verifier CLI that loses its login parks the lane instead of raising the Andon"
 setup "a.txt exists" 'test -f a.txt' "human_wait_minutes: 2
@@ -237,7 +237,7 @@ setup "a.txt exists" 'test -f a.txt'
 card T-01 "make: a.txt
 verifier-crash: yes"
 run
-check "the runner ended with a report, not a crash" '[ -f "$W/runs/night-$(D).md" ] && [ "$RC" -ne 1 ]'
+check "the runner ended with a report, not a crash" '[ -f "$W/reports/$(D).md" ] && [ "$RC" -ne 1 ]'
 check "the card is green but unverified, and not integrated" 'grep -q "^verified: blocked" "$W/work/T-01.md" && ! grep -q "^integrated: $(NB)" "$W/work/T-01.md"'
 check "the trail records the blocked verdict, with no park" 'grep -q "fakev judged T-01: verifier-blocked" "$W/runs/trail-$(D).tsv" && ! grep -q "parked the lane" "$W/runs/trail-$(D).tsv"'
 
@@ -262,7 +262,7 @@ card T-01 "make: a.txt"
 echo "$(D) $(date +%s)" > "$W/runs/.night-current"
 printf '%s\n%s\n' "2026-01-01 01:00 — reason: waiting on a human: the other CLI stopped answering — spend: \$0 / \$50" "- **Lane parked, waiting on a human: the other CLI stopped answering.** Fix it." > "$W/runs/.lane-end-$(D)-other"
 RC=0; ( cd "$R" && sh .apsolut-agents/scripts/nightshift.sh fake --drain ) > "$T/ns.out" 2>&1 || RC=$?
-RP="$W/runs/night-$(D).md"
+RP="$W/reports/$(D).md"
 check "exit 0 and the report names both lanes" '[ "$RC" -eq 0 ] && grep -q "^# Night report .* (lanes: fake, other)" "$RP"'
 check "each lane has its own Ended line" 'grep -q "^Ended: .* — lane: fake$" "$RP" && grep -q "^Ended: .*the other CLI stopped answering.* — lane: other$" "$RP"'
 check "the other lane is still waiting on the human" 'grep -q "Lane parked, waiting on a human: the other CLI stopped answering.*(lane: other)" "$RP"'
@@ -273,7 +273,7 @@ card T-01 "make: a.txt"
 # a live second lane: the audit waits for it, and the night stays open
 mkdir -p "$W/claims/.lane-other"; echo $$ > "$W/claims/.lane-other/pid"
 RC=0; ( cd "$R" && sh .apsolut-agents/scripts/runner.sh fake --drain ) > /dev/null 2>&1 || RC=$?
-check "with another lane alive: no audit yet, the night stays open, single-lane format" '[ "$RC" -eq 0 ] && ! grep -q "^## Attention" "$W/runs/night-$(D).md" && [ -f "$W/runs/.night-current" ] && grep -q "(lane: fake)" "$W/runs/night-$(D).md"'
+check "with another lane alive: no audit yet, the night stays open, single-lane format" '[ "$RC" -eq 0 ] && ! grep -q "^## Attention" "$W/reports/$(D).md" && [ -f "$W/runs/.night-current" ] && grep -q "(lane: fake)" "$W/reports/$(D).md"'
 rmdir "$W/claims/.lane-other" 2>/dev/null || true
 
 echo "[26] a key that locks before the merge into the night branch parks; the card keeps its attempt"
@@ -295,9 +295,9 @@ setup "a.txt and b.txt exist" 'test -f a.txt \&\& test -f b.txt'
 sed -i "s|^cmd_fake: .*|cmd_fake: FAKE_STUCK=1 sh $FAKE|; s|^cmd_fakev: .*|cmd_fakev: FAKE_STUCK=1 sh $FAKE|" "$W/HEARTBEAT.md"; git -C "$R" commit -qam stuck
 card T-01 "make: a.txt"
 run
-check "exit 0 (goal met) and the lane did not die" '[ "$RC" -eq 0 ] && grep -q "reason: goal met" "$W/runs/night-$(D).md" && ! grep -q "DIED" "$W/agent-log.md"'
+check "exit 0 (goal met) and the lane did not die" '[ "$RC" -eq 0 ] && grep -q "reason: goal met" "$W/reports/$(D).md" && ! grep -q "DIED" "$W/agent-log.md"'
 check "the verifier evidence was still kept" '[ -s "$W/runs/evidence/T-01-verify1/proof.log" ]'
-check "the planner card landed and the reviewer notes are in the report" 'grep -q "^integrated: $(NB)" "$W"/work/G*r1-1.md && grep -q "^## Attention" "$W/runs/night-$(D).md"'
+check "the planner card landed and the reviewer notes are in the report" 'grep -q "^integrated: $(NB)" "$W"/work/G*r1-1.md && grep -q "^## Attention" "$W/reports/$(D).md"'
 
 echo "[28] a stopped runner stops, says so, and the next start heals the night"
 setup "a.txt exists" 'test -f a.txt'
@@ -316,13 +316,13 @@ LP=$(cat "$W/claims/.lane-fake/pid" 2>/dev/null || echo "")
 [ -n "$LP" ] && kill -TERM "$LP" 2>/dev/null || true
 RC=0; wait "$RPID" || RC=$?
 check "TERM ends the runner (exit 143)" '[ -n "$LP" ] && [ "$RC" -eq 143 ]'
-check "the log says the lane died, with no report" 'grep -q "DIED: the runner stopped without a report (exit 143)" "$W/agent-log.md" && [ ! -f "$W/runs/night-$(D).md" ]'
+check "the log says the lane died, with no report" 'grep -q "DIED: the runner stopped without a report (exit 143)" "$W/agent-log.md" && [ ! -f "$W/reports/$(D).md" ]'
 check "the card is back on the board, its claim and the lane are released" 'grep -q "^status: waiting" "$W/work/T-01.md" && [ ! -d "$W/claims/T-01" ] && [ ! -d "$W/claims/.lane-fake" ]'
 check "the half-done merge is on record" '[ -s "$W/runs/.integrating-$(D)" ]'
 run
 check "the next start rolls the night branch back and lands the card" '[ "$RC" -eq 0 ] && grep -q "rolled the night branch back" "$W/agent-log.md" && grep -q "^integrated: $(NB)" "$W/work/T-01.md"'
 check "the card restarted clean, and landed with one merge" 'grep -q "reset T-01 to where its interrupted attempt started" "$W/agent-log.md" && [ "$(git -C "$R" rev-list --merges --count "main..$(NB)")" -eq 1 ]'
-check "the report is written and nothing is left behind" 'grep -q "reason: goal met" "$W/runs/night-$(D).md" && [ ! -f "$W/runs/.integrating-$(D)" ] && [ -z "$(ls "$W"/runs/.pre-* 2>/dev/null)" ]'
+check "the report is written and nothing is left behind" 'grep -q "reason: goal met" "$W/reports/$(D).md" && [ ! -f "$W/runs/.integrating-$(D)" ] && [ -z "$(ls "$W"/runs/.pre-* 2>/dev/null)" ]'
 # a journal that outlived an accepted merge (its file could not be deleted) must not
 # undo that merge: the card carries the mark
 echo "$(NB) $MAIN0 T-01" > "$W/runs/.integrating-$(D)"
@@ -334,7 +334,7 @@ setup "a.txt exists" 'test -f a.txt'
 card T-01 "make: a.txt"
 sed -i 's/$/\r/' "$W/work/T-01.md"
 run
-check "exit 0 (goal met)" '[ "$RC" -eq 0 ] && grep -q "reason: goal met" "$W/runs/night-$(D).md"'
+check "exit 0 (goal met)" '[ "$RC" -eq 0 ] && grep -q "reason: goal met" "$W/reports/$(D).md"'
 check "the card got its worktree, was verified and integrated" 'grep -q "^worktree: .*-wt-" "$W/work/T-01.md" && grep -q "^verified: test-verified" "$W/work/T-01.md" && grep -q "^integrated: $(NB)" "$W/work/T-01.md"'
 check "the board lists it" '( cd "$R" && sh .apsolut-agents/scripts/status.sh >/dev/null 2>&1 ); grep -q "T-01" "$W/STATUS.md"'
 
@@ -345,7 +345,7 @@ sed -i 's/^night_budget_usd: 50$/night_budget_usd: 0.05/' "$W/HEARTBEAT.md"
 card T-01 "make: a.txt"
 card T-02 "make: b.txt"
 run
-check "a cap that is set ends the night once the ledger reaches it (exit 3)" '[ "$RC" -eq 3 ] && grep -q "reason: budget — spend: \$0.06 / \$0.05" "$W/runs/night-$(D).md"'
+check "a cap that is set ends the night once the ledger reaches it (exit 3)" '[ "$RC" -eq 3 ] && grep -q "reason: budget — spend: \$0.06 / \$0.05" "$W/reports/$(D).md"'
 check "the card that fitted is done, the next one never started" 'grep -q "^status: review" "$W/work/T-01.md" && grep -q "^status: waiting" "$W/work/T-02.md" && [ ! -f "$W/runs/T-02-attempt1.out" ]'
 # no cap: the ledger starts above the $100 an empty key used to mean
 setup "" ''
@@ -353,14 +353,14 @@ sed -i 's/^night_budget_usd: 50$/night_budget_usd:/' "$W/HEARTBEAT.md"
 mkdir -p "$W/runs"; echo 150.00 > "$W/runs/.spend-$(D)"
 card T-01 "make: a.txt"
 run
-check "an empty night_budget_usd is no cap: the night runs whatever the ledger holds" '[ "$RC" -eq 0 ] && grep -q "^status: review" "$W/work/T-01.md" && grep -q "spend: \$150\.[0-9]* (no cap)" "$W/runs/night-$(D).md"'
+check "an empty night_budget_usd is no cap: the night runs whatever the ledger holds" '[ "$RC" -eq 0 ] && grep -q "^status: review" "$W/work/T-01.md" && grep -q "spend: \$150\.[0-9]* (no cap)" "$W/reports/$(D).md"'
 check "the lane says so when it starts" 'grep -q "night start (budget off," "$W/agent-log.md"'
 check "a cmd_ line with a spend flag still gets a number" 'grep -q "^env: budget=1000000.00 " "$W/runs/T-01-attempt1.out"'
 setup "" '' "call_budget_usd: 3"
 sed -i 's/^night_budget_usd: 50$/night_budget_usd: 0/' "$W/HEARTBEAT.md"
 card T-01 "make: a.txt"
 run
-check "night_budget_usd: 0 is no cap, not a night that ends before its first card" '[ "$RC" -eq 0 ] && grep -q "^status: review" "$W/work/T-01.md" && grep -q "(no cap)" "$W/runs/night-$(D).md"'
+check "night_budget_usd: 0 is no cap, not a night that ends before its first card" '[ "$RC" -eq 0 ] && grep -q "^status: review" "$W/work/T-01.md" && grep -q "(no cap)" "$W/reports/$(D).md"'
 check "call_budget_usd caps a call by itself" 'grep -q "^env: budget=3.00 " "$W/runs/T-01-attempt1.out"'
 # delegate.sh reads the same ledger and has its own key
 dstatus() { ( cd "$R" && sh .apsolut-agents/scripts/delegate.sh status ) 2>&1; }
@@ -514,7 +514,7 @@ run
 check "the second start charges the first call and tells the worker" 'booked "$(D)" && grep -q "AN EARLIER ATTEMPT WAS CUT OFF" "$W/runs/T-01-attempt1.prompt" && grep -q "refs/apsolut/attempts/T-01-interrupted1" "$W/runs/T-01-attempt1.prompt"'
 run; run
 check "the third crash blocks the card, and the night ends in order" '[ "$RC" -eq 0 ] && grep -q "^status: blocked" "$W/work/T-01.md" && grep -q "^Blocked by: harness" "$W/work/T-01.md" && [ "$(cat "$T/crash.n")" = 3 ]'
-check "the report says so" 'grep -q "T-01 blocked (by: harness)" "$W/runs/night-$(D).md"'
+check "the report says so" 'grep -q "T-01 blocked (by: harness)" "$W/reports/$(D).md"'
 check "the work of every crash is kept" 'for k in 1 2 3; do [ "$(git -C "$R" log -1 --format=%s "refs/apsolut/attempts/T-01-interrupted$k")" = "crash $k" ] && grep -q "loose $k" "$W/runs/T-01-interrupted$k.diff" || exit 1; done'
 rm -f "$T/crash"; sed -i 's/^status: blocked/status: waiting/' "$W/work/T-01.md"
 run

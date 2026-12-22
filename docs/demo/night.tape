@@ -55,7 +55,7 @@ Enter
 Type "# morning: one report"
 Enter
 Sleep 600ms
-Type "head -15 runs/night-????-??-??.md; grep '^| ' runs/night-????-??-??.md | cut -d'|' -f2-6"
+Type "head -15 reports/????-??-??.md; grep '^| ' reports/????-??-??.md | cut -d'|' -f2-6"
 Enter
 Sleep 9s
 
@@ -75,7 +75,7 @@ Enter
 Type "# a second model reviewed the night. main has not moved:"
 Enter
 Sleep 600ms
-Type "tail -7 runs/night-????-??-??.md | head -4; git log --oneline main"
+Type "tail -7 reports/????-??-??.md | head -4; git log --oneline main"
 Enter
 Sleep 4s
 Type "git diff --shortstat main $(git branch | grep -o 'agent/night.*') -- ../bin ../src ../test"

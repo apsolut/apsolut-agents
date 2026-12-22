@@ -11,7 +11,7 @@ What happened in this night: the worker's first attempt passed `green_cmd`, the
 independent verifier rejected it, an advisor read the failure, the second attempt was
 verified and merged onto the night branch, and the goal's `done_cmd` turned green.
 
-## `runs/night-2026-11-11.md`
+## `reports/2026-11-11.md`
 
 ### Night report — 2026-11-11 (lane: fake)
 
@@ -69,4 +69,4 @@ One row per decision. The runner writes it; a wrong row is superseded, never edi
 | verify | fakev judged T-01: test-verified | needs test; - [x] a.txt exists with the right content: cat a.txt -> right | `runs/handoffs/T-01-verify2.md` | yes |
 | integrate | merged T-01 into the night branch | green and verified (test-verified) | `agent/night/NIGHT-2026-11-11 @ 0d5ae47` | integrated |
 | goal | checked the finish predicate | the board ran dry | `runs/.done-2026-11-11.out @ 0d5ae47` | met |
-| stop | ended the night | goal met | `runs/night-2026-11-11.md` | spend $0.13 |
+| stop | ended the night | goal met | `reports/2026-11-11.md` | spend $0.13 |

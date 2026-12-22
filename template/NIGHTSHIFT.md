@@ -346,7 +346,7 @@ or "Decisions the human owns", edits a path under `protect:`, or moves the defau
 
 ## Morning ritual
 
-Read `runs/night-<date>.md`. Start with **Attention** and **Waiting on you**, then
+Read `reports/<date>.md`. Start with **Attention** and **Waiting on you**, then
 the goal state, the card table (status, verdict, integrated), and spend. Follow the
 trail rows Attention points at. Then run `worktree.sh review`, and `worktree.sh done
 <id> --merge` for the branches you accept. In goal mode that is usually just

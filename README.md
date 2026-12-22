@@ -12,7 +12,7 @@ Runs with:
 **Write task cards in the evening. Review verified branches in the morning.**
 
 A drop-in folder of markdown and small shell scripts that lets the coding CLIs you
-already have (Claude Code, Codex, Grok, Antigravity, …) work **one repo** together:
+already have (Claude Code, Codex, Grok, Antigravity, Command Code, …) work **one repo** together:
 unattended through the night, or side by side during the day. Name a second model as the
 verifier and it checks every change before it counts. Nothing lands on your default branch until you merge it,
 or the agent you are working with does after reading the diff.
@@ -109,7 +109,7 @@ sh .apsolut-agents/scripts/doctor.sh claude          # tools, config, cards, a l
 sh .apsolut-agents/scripts/runner.sh claude --once   # one card through the whole pipeline
 ```
 
-4. Read `.apsolut-agents/runs/night-<date>.md`, then merge what you accept:
+4. Read `.apsolut-agents/reports/<date>.md`, then merge what you accept:
 
 ```sh
 sh .apsolut-agents/scripts/worktree.sh done T-01 --merge

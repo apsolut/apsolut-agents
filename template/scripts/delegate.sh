@@ -313,6 +313,9 @@ run|--detached-child)
   EXCL="$(git -C "$WT" rev-parse --git-common-dir)/info/exclude"
   case "$EXCL" in /*|?:*) ;; *) EXCL="$WT/$EXCL";; esac
   mkdir -p "$(dirname "$EXCL")" "$WT/$OUTD"; grep -qx "/$OUTD/" "$EXCL" 2>/dev/null || echo "/$OUTD/" >> "$EXCL"
+  case "$CMD" in   # the empty taste file of Command Code, as in runner.sh
+    *cmdc\ *|*commandcode\ *|*command-code\ *) [ -n "$(git -C "$WT" ls-files .commandcode)" ] || grep -qx "/.commandcode/taste/" "$EXCL" || echo "/.commandcode/taste/" >> "$EXCL";;
+  esac
   if [ "$ROUND" -gt 1 ] && [ -n "$PREV" ]; then cp "$PREV" "$WT/$OUTD/previous-round.out"; else PREV=""; fi
 
   PROMPT="You are agent '$AGENT', running headless as a DELEGATE of another agent (the
@@ -387,7 +390,7 @@ $(cat "$CARD")"
 
   # the same function as in runner.sh
   no_credit() { # $1 output file of a FAILED call
-    command tail -40 "$1" 2>/dev/null | grep -qiE 'out of credits|credit balance (is )?too low|insufficient_quota' || return 1
+    command tail -40 "$1" 2>/dev/null | grep -qiE 'out of credits|insufficient credits|credits exhausted|credit balance (is )?too low|insufficient_quota' || return 1
     ! command tail -40 "$1" 2>/dev/null | grep -qiE 'resets? (in|at) |try again at'
   }
 
@@ -406,7 +409,7 @@ $(cat "$CARD")"
   if [ "$FAILED" = yes ] && no_credit "$OUT"; then NOCREDIT=yes
   elif [ "$FAILED" = yes ]; then
     command tail -40 "$OUT" > "$OUT.tail"
-    grep -qiE 'rate.?limit|quota (exceeded|reached)|usage limit|(session|weekly) limit|resource.?exhausted|overloaded|too many requests|service.{0,15}unavailable|internal server error|bad gateway|gateway time.?out|(http|status( code)?|api.?error|error.?code)[^0-9A-Za-z]{0,4}(429|50[0-4]|529)([^0-9]|$)' "$OUT.tail" && THR=yes
+    grep -qiE 'rate.?limit|quota (exceeded|reached)|usage limit|today.s limit on|(session|weekly) limit|resource.?exhausted|overloaded|too many requests|service.{0,15}unavailable|internal server error|bad gateway|gateway time.?out|(http|status( code)?|api.?error|error.?code)[^0-9A-Za-z]{0,4}(429|50[0-4]|529)([^0-9]|$)' "$OUT.tail" && THR=yes
     rm -f "$OUT.tail"
   fi
   if [ "$NOCREDIT" = yes ]; then

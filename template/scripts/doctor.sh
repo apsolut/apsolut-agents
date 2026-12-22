@@ -136,6 +136,8 @@ else
         case "$cl" in *--print-timeout*) ;; *) warn "cmd_$a: no --print-timeout \${APSOLUT_SOFT_TIMEOUT_MIN}m — a headless agy waits for its background tasks until the hard timeout kills it";; esac ;;
       codex)
         case "$cl" in *multi_agent*) ;; *) warn "cmd_$a: no --disable multi_agent — codex can spawn its own subagents";; esac ;;
+      cmdc|commandcode|command-code)
+        case "$cl" in *--yolo*|*--dangerously-skip-permissions*) ;; *) warn "cmd_$a: no --yolo — a headless Command Code cannot write files or run commands without it, whatever its permission mode";; esac ;;
     esac
   done
   # a cmd_ line can use the three values the scripts export (see HEARTBEAT.md)

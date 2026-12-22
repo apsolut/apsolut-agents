@@ -5,6 +5,17 @@ upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
 ## Unreleased
 
+### Added
+- **Command Code as an agent.** `cmd_commandcode` in `template/HEARTBEAT.md`; copy the line
+  and `prompt_commandcode: stdin` into yours. The scripts know its usage limits, an account
+  without credits and its turn limit, and keep its empty taste file out of your commits.
+  Checked with one real card through `delegate.sh`; not yet in a night, nor as main agent.
+
+### Changed
+- **Night reports have their own folder: `.apsolut-agents/reports/<date>.md`.** They were in
+  `runs/`, among a hundred files that only agents need. Reports from before stay where they
+  are. If a script of yours reads `runs/night-<date>.md`, change the path.
+
 ### Fixed
 - **A test suite that was stopped kept running.** When the shell that started it was killed,
   the suite and its lanes ran on unseen. Now everything a suite started is stopped with it:

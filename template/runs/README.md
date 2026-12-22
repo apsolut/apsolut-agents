@@ -1,6 +1,8 @@
 <!-- apsolut-agents: tier=1 kind=doc -->
 # runs/ — subagent fan-out results (Tier 1)
 
+For agents. The human's night reports are in `../reports/`, one file per night.
+
 When an agent fans out to N subagents — a Claude Code Task/Workflow, a review swarm,
 any one-shot multi-agent burst — the burst is invisible to this workspace unless its
 output lands somewhere durable. Task outputs vanish with the session; a 40-finding
@@ -23,10 +25,10 @@ to the run file.
 
 ## Written by Night Shift (`runner.sh`), not by hand
 
-- `night-<date>.md`: the morning packet. It holds the goal state, the card table,
-  "Waiting on you", and the reviewer's "Attention" section. Read Attention first.
-  One file for the whole night: with several lanes it has one `Ended:` line per
-  lane, and the last lane to finish runs the reviewer.
+- `../reports/<date>.md`: the morning packet, the only file meant for the human. It
+  holds the goal state, the card table, "Waiting on you", and the reviewer's "Attention"
+  section. Read Attention first. One file for the whole night: with several lanes it has
+  one `Ended:` line per lane, and the last lane to finish runs the reviewer.
 - `trail-<date>.tsv`: the decision trail, one row per decision (ts, lane, phase,
   decision, why, evidence, result). It is append-only. A wrong row is superseded by a
   new row, never edited. Humans add rows with `scripts/trail.sh`.

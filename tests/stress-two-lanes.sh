@@ -98,7 +98,7 @@ EOF
   r1=0; wait "$p1" || r1=$?
   r2=0; wait "$p2" || r2=$?
 
-  RP="$W/runs/night-$D.md"; NBR="agent/night/NIGHT-$D"
+  RP="$W/reports/$D.md"; NBR="agent/night/NIGHT-$D"
   problems=""
   chk() { if ! eval "$2"; then problems="$problems
       - $1"; fi; }

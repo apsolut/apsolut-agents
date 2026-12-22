@@ -13,7 +13,7 @@ RUNNER="$ROOT/template/scripts/runner.sh"
 only_known "$0"
 hb() { sed -i "$1" "$W/HEARTBEAT.md"; }
 TR() { echo "$W/runs/trail-$(D).tsv"; }
-RP() { echo "$W/runs/night-$(D).md"; }
+RP() { echo "$W/reports/$(D).md"; }
 
 if want L0; then
 echo "[L0] reset_secs: the wait a CLI names, in seconds"
@@ -41,6 +41,10 @@ check "an empty account is told apart, for every CLI" 'no_credit "$T/c1" && no_c
 check "and is never read as a limit that passes" '! throttled "$T/c1" 1 && ! throttled "$T/c2" 1 && ! throttled "$T/c3" 1 && ! throttled "$T/c4" 1'
 check "delegate.sh reads it the same way" '[ "$(sed -n "/^ *no_credit() {/,/^ *}/p" "$RUNNER" | sed "s/^ *//")" = "$(sed -n "/^ *no_credit() {/,/^ *}/p" "$ROOT/template/scripts/delegate.sh" | sed "s/^ *//")" ]'
 printf 'You are out of credits. Resets in 4h28m30s.\n' > "$T/c5"
+printf '{"type":"result","subtype":"error","finalText":"","error":"Insufficient credits. Buy credits: https://example.invalid"}\n' > "$T/cc1"
+printf "You've reached your weekly usage limit. Resets in 3d 4h (Fri 9:15 PM).\n" > "$T/cc2"
+printf "You've reached today's limit on some-model. Resets in 2h 14m (9:15 PM).\n" > "$T/cc3"
+check "Command Code: no credits, a weekly and a daily limit are told apart, with their waits" 'no_credit "$T/cc1" && ! no_credit "$T/cc2" && throttled "$T/cc2" 5 && throttled "$T/cc3" 5 && [ "$(reset_secs "$T/cc2")" = 273600 ] && [ "$(reset_secs "$T/cc3")" = 8040 ]'
 check "a quota that comes back is not an empty account" '! no_credit "$T/agy" && ! no_credit "$T/codex" && ! no_credit "$T/claude" && ! no_credit "$T/day" && ! no_credit "$T/c5"'
 fi
 

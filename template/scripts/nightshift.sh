@@ -139,10 +139,11 @@ if ! sed -n "$(( seen + 1 )),\$p" "$LOG" 2>/dev/null | grep -q "^TICK: $AGENT .*
 fi
 
 # the runner names its report in its last line; the newest on disk is the fallback
-rname=$(sed -n "$(( seen + 1 )),\$p" "$LOG" 2>/dev/null | sed -n "s/^TICK: $AGENT .* night end: .*(report: \(runs\/[^)]*\))\$/\1/p" | tail -1)
+rname=$(sed -n "$(( seen + 1 )),\$p" "$LOG" 2>/dev/null | sed -n "s/^TICK: $AGENT .* night end: .*(report: \(reports\/[^)]*\))\$/\1/p" | tail -1)
 REPORT=""
 if [ -n "$rname" ] && [ -f "$WS/$rname" ]; then REPORT="$WS/$rname"; fi
-[ -n "$REPORT" ] || REPORT=$(ls -t "$WS"/runs/night-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md 2>/dev/null | head -1 || true)
+# before v0.19 the reports were in runs/
+[ -n "$REPORT" ] || REPORT=$(ls -t "$WS"/reports/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md "$WS"/runs/night-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md 2>/dev/null | head -1 || true)
 if [ -n "$REPORT" ]; then
   case "$rc" in 0) c=$GRN ;; 7|6) c=$YEL ;; *) c=$RED ;; esac
   echo
