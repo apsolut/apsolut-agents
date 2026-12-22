@@ -57,10 +57,12 @@ Prefer to do it yourself? See [Quickstart](#quickstart).
 > [Spend caps](#spend-caps-off-by-default).
 
 > **Status: early.** Plain nights have run on a real project. The goal loop (v0.9+)
-> is tested end to end in CI against a scripted stand-in agent, and has carried real
-> models through one small night (the recording below). Two lanes (Claude and Grok
-> workers, Codex verifying) have also run side by side once, on two cards. It has not yet run a long
-> night on a large project. Start with one supervised card (`--once`).
+> is tested end to end in CI against a scripted stand-in agent. With real models it has
+> run one small night (the recording below) and one long night on a large website project:
+> about five hours, Codex, Grok and Antigravity working side by side, 19 cards merged onto
+> the night branch, the goal met after a bit over two hours. It was not hands-off: one lane
+> died and was restarted, and two stopped early after repeated failures. The free run has
+> not been tried with real models yet. Start with one supervised card (`--once`).
 
 ![The morning after a real night: the goal, the report, the decision trail, and an untouched main](docs/demo/night.gif)
 
@@ -374,7 +376,7 @@ cap trips. In the morning, a **reviewer** puts an *Attention* section at the top
 the night report, and one `worktree.sh done NIGHT-<date> --merge` lands the night.
 The default branch never moves on its own.
 
-### The whole night (v0.15, not yet run with real models)
+### The whole night (v0.15)
 
 <details>
 <summary>The three modes: default, on its own, free run</summary>
@@ -397,7 +399,8 @@ ends the night. In mode 3 a **researcher** looks at how the products you name ha
 an open question, and a card that decides must cite what it found. In the morning
 `worktree.sh done NIGHT-<date> --merge --upto goal` lands the night up to the
 milestone and leaves the rest for review. Details: `NIGHTSHIFT.md`, "The whole
-night". It has run against the fake agent only, so watch the first night.
+night". Mode 2 has run one real night. Mode 3 has only run against the fake agent, so
+watch the first one.
 
 </details>
 
