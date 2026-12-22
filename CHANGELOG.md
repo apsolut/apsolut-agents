@@ -3,7 +3,7 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
-## Unreleased
+## v0.19.1 — 2026-12-22
 
 Bugs found by a review with Gemini Carbon, each reproduced before it was fixed.
 
