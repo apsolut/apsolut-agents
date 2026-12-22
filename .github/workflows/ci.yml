@@ -1,9 +1,12 @@
 name: ci
 
+# A change to nothing but these files runs no CI: no test reads them.
 on:
   push:
     branches: [main, edge]
+    paths-ignore: [README.md, CHANGELOG.md, FUTURE.md, 'docs/**']
   pull_request:
+    paths-ignore: [README.md, CHANGELOG.md, FUTURE.md, 'docs/**']
 
 jobs:
   gate:
