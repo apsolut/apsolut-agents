@@ -3,7 +3,7 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
-## Unreleased
+## v0.17.0 — 2026-12-22
 
 ### Changed
 - **The researcher is on by default, on a locked-down line of its own.** `research_agent:`
@@ -16,6 +16,11 @@ upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
   researcher whose line is not locked down.
 - **A night without a working researcher starts.** It was refused before. Now the
   decisions a brief would have backed wait for you, and the rest of the work goes on.
+
+### Added
+- **README: one sentence to say to your AI.** "All you need", near the top: a beginner
+  asks an AI to set this up and needs no commands. Tried once with Claude Code in a small
+  test project: it installed, filled in the settings, ran `doctor.sh` and started nothing.
 
 ## v0.16.1 — 2026-12-20
 
