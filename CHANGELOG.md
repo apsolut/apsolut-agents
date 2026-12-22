@@ -3,6 +3,25 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## v0.17.2 — 2026-12-22
+
+### Fixed
+- **A runner restarted on another night built on what a dead attempt had left.** The mark
+  that says where an attempt started had the night's date in its name, so a restart more
+  than 18 hours after the night began did not find it. The dead attempt's commits then
+  passed as the starting point, and `protect:` and `forbid_added:` never looked at them.
+  The mark now belongs to the card. A restart may therefore reset a worktree you worked in
+  since; what was there is kept as described below.
+- **A card that kills the runner was tried forever.** Such an attempt was never counted.
+  The third death in a row now blocks the card (`Blocked by: harness`). A runner you stop
+  yourself does not count.
+- **A second interruption replaced what was kept of the first.** Each has its own number
+  now: `refs/apsolut/attempts/<id>-interrupted<n>` and `runs/<id>-interrupted<n>.diff`.
+- **A call that was cut off cost nothing in the ledger, and the next worker was not told.**
+  It is booked on the night it ran in, at the fallback rate when the CLI printed no cost,
+  and the prompt names what happened and where the unfinished work is.
+- `delegate.sh` says so when it takes over a card with such leftovers, and builds on them.
+
 ## v0.17.1 — 2026-12-22
 
 ### Added
