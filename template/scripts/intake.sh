@@ -40,10 +40,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-case "$(basename "$(pwd)")" in *-wt-*)
+# the worktree's top folder, not the current one: a subfolder is still inside it
+case "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")" in "$(basename "$(git -C "$WS" rev-parse --show-toplevel)")"-wt-*)
   echo "error: intake refused inside a spawned worktree — cards are written by the human's session" >&2; exit 1;;
 esac
-[ -z "${APSOLUT_AGENT_DEPTH:-}" ] || { echo "error: intake refused for a delegate — a worker does not write its own cards" >&2; exit 1; }
+[ "${APSOLUT_AGENT_DEPTH:-0}" = 0 ] || { echo "error: intake refused for a delegate — a worker does not write its own cards" >&2; exit 1; }
 command -v "$GH" >/dev/null 2>&1 || { echo "error: '$GH' not found — install the GitHub CLI and run 'gh auth login'" >&2; exit 1; }
 [ -d "$WS/work" ] || { echo "error: no work/ folder in $WS (Tier 2 is not installed)" >&2; exit 1; }
 

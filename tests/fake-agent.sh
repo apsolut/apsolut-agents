@@ -196,6 +196,8 @@ EOF
   # one brief, with source links. A goal that says "research-nosource" gets a brief
   # that cites nothing, which the runner throws away.
   stage=$(printf '%s\n' "$P" | sed -n 's/^One file per question in \(.*\)\/, named.*/\1/p' | head -1)
+  # on Windows a CLI does not know /tmp/..., so the prompt must name a relative folder
+  case "$stage" in /*|?:*) echo "fake-agent: the brief folder must be relative to the cwd: $stage" >&2; exit 3;; esac
   mkdir -p "$stage"
   if has research-nosource; then
     printf '# What should the file be called?\nserves: "d.txt and e.txt exist for the reader"\n\n## Observations\n1. Everyone — short names are nicer\n\n## Pattern to take\nPrimary: nobody in particular\n' > "$stage/d-name.md"

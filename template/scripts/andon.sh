@@ -25,10 +25,12 @@ case "${1:-status}" in
     echo "ANDON raised — every lane stops before its next claim."
     ;;
   clear)
-    case "$(basename "$(pwd)")" in *-wt-*)
-      echo "error: clear refused inside a spawned worktree — only the human clears an Andon" >&2; exit 1;;
+    # the worktree's top folder, not the current one: a subfolder is still inside it
+    case "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")" in
+      "$(basename "$(git -C "$WS" rev-parse --show-toplevel)")"-wt-*)
+        echo "error: clear refused inside a spawned worktree — only the human clears an Andon" >&2; exit 1;;
     esac
-    [ -z "${APSOLUT_AGENT_DEPTH:-}" ] || { echo "error: clear refused for a delegate — only the human clears an Andon" >&2; exit 1; }
+    [ "${APSOLUT_AGENT_DEPTH:-0}" = 0 ] || { echo "error: clear refused for a delegate — only the human clears an Andon" >&2; exit 1; }
     [ -f "$F" ] || { echo "no Andon raised"; exit 0; }
     printf '\n### andon.sh — %s\n- ANDON CLEARED by %s (was: %s)\n' "$(date +%Y-%m-%d)" "$WHO" \
       "$(sed -n 's/^reason: //p' "$F")" >> "$LOG"

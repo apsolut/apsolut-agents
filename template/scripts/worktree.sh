@@ -200,7 +200,8 @@ emit_wt() { # $1=path
 }
 
 archive_evidence() { # $1=worktree $2=id — copy status, diff, and small untracked files
-  ev="$WS/runs/evidence/$2"
+  ev="$WS/runs/evidence/$2"; k=2
+  while [ -e "$ev" ]; do ev="$WS/runs/evidence/$2-$k"; k=$((k+1)); done   # a card can be rejected twice
   mkdir -p "$ev/untracked"
   {
     echo "id: $2"
@@ -209,8 +210,8 @@ archive_evidence() { # $1=worktree $2=id — copy status, diff, and small untrac
     echo "branch: ${BRANCH:-?}"
   } > "$ev/meta.txt"
   git -C "$1" status --porcelain > "$ev/status.txt" 2>/dev/null || true
-  git -C "$1" diff HEAD > "$ev/diff.patch" 2>/dev/null || true
-  git -C "$1" ls-files --others --exclude-standard > "$ev/untracked.txt" 2>/dev/null || true
+  git -C "$1" diff --binary HEAD > "$ev/diff.patch" 2>/dev/null || true
+  git -C "$1" -c core.quotePath=false ls-files --others --exclude-standard > "$ev/untracked.txt" 2>/dev/null || true
   : > "$ev/untracked-skipped.txt"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -218,11 +219,13 @@ archive_evidence() { # $1=worktree $2=id — copy status, diff, and small untrac
       /*|../*|*/../*) echo "skipped odd path: $f" >> "$ev/untracked-skipped.txt"; continue ;;
     esac
     src="$1/$f"
-    [ -f "$src" ] || continue
+    # the worktree is deleted after this: whatever is not copied is named
+    if [ -L "$src" ]; then echo "skipped link: $f -> $(readlink "$src")" >> "$ev/untracked-skipped.txt"; continue; fi
+    [ -f "$src" ] || { echo "skipped, could not open: $f" >> "$ev/untracked-skipped.txt"; continue; }
     sz=$(wc -c < "$src" | tr -d ' ')
     if [ "$sz" -le 1048576 ]; then
       mkdir -p "$ev/untracked/$(dirname "$f")"
-      cp "$src" "$ev/untracked/$f"
+      cp "$src" "$ev/untracked/$f" || echo "skipped, copy failed: $f" >> "$ev/untracked-skipped.txt"
     else
       echo "skipped $sz bytes: $f" >> "$ev/untracked-skipped.txt"
     fi
@@ -439,6 +442,27 @@ spawn)
   WT="$WTROOT/$NAME-wt-$AGENT-$ID"
   WORK="$WS/work/$ID.md"
 
+  # The branch of an earlier try is still there after done --reject, --jar or a plain
+  # done. Start over from the base and keep its commits under a ref: building on it would
+  # land what was turned down. A night branch holds other cards' work, so git refuses it.
+  FRESH=-b; KEPT=""
+  if git -C "$REPO" show-ref -q --verify "refs/heads/$BRANCH"; then
+    if git -C "$REPO" worktree list --porcelain | tr -d '\r' | grep -qxF "branch refs/heads/$BRANCH"; then
+      echo "error: $BRANCH already has a worktree (git worktree list). If its folder is gone: git worktree prune" >&2; exit 1
+    fi
+    case "$ID" in NIGHT-*) ;; *)
+      if ! git -C "$REPO" merge-base --is-ancestor "$BRANCH" "${BASE:-HEAD}"; then
+        k=1; while git -C "$REPO" show-ref -q --verify "refs/apsolut/attempts/$ID-earlier$k"; do k=$((k+1)); done
+        KEPT="refs/apsolut/attempts/$ID-earlier$k"
+        git -C "$REPO" update-ref "$KEPT" "refs/heads/$BRANCH"
+      fi
+      FRESH=-B ;;
+    esac
+  fi
+  # --base: start from another branch (the night integration branch) instead of HEAD.
+  # Before the card is touched, so a refusal leaves the card as it was.
+  git -C "$REPO" worktree add "$WT" "$FRESH" "$BRANCH" ${BASE:+"$BASE"}
+
   if [ ! -f "$WORK" ]; then
     mkdir -p "$WS/work"
     sed -e "s|<ID e.g. FEAT-12 / T-01>|$ID|" \
@@ -454,8 +478,6 @@ spawn)
     fm_set "$WORK" updated "$TODAY"
   fi
 
-  # --base: start from another branch (the night integration branch) instead of HEAD
-  git -C "$REPO" worktree add "$WT" -b "$BRANCH" ${BASE:+"$BASE"}
   WTABS=$(cd "$WT" && pwd -P)
   fm_set "$WORK" branch "$BRANCH"
   fm_set "$WORK" worktree "$WTABS"
@@ -471,7 +493,10 @@ spawn)
 
   printf '\n### worktree.sh — %s\n- SPAWN: %s → %s at %s (pushurl sealed)\n' "$TODAY" "$AGENT" "$BRANCH" "$WTABS" >> "$LOG"
 
+  [ -z "$KEPT" ] || printf -- '- the earlier try at %s is kept: %s\n' "$ID" "$KEPT" >> "$LOG"
+
   echo "spawned: $BRANCH at $WTABS"
+  [ -z "$KEPT" ] || echo "started over; the earlier try is kept: git log $KEPT"
   echo
   echo "--- paste this to the new agent session (working dir: $WTABS) ---"
   echo "You are agent '$AGENT' working task $ID in an isolated git worktree at $WTABS"

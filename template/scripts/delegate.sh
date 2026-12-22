@@ -52,10 +52,20 @@ goal_blank() { awk '/^## /{g=($0 ~ /^## Goal[ \t\r]*$/); if(g) h=1; next}
 fm_set() { awk -v k="$2" -v v="$3" 'NR==1&&$0~/^---\r?$/{f=1;print;next}
   f&&$0~/^---\r?$/{if(!done)print k": "v;f=0;print;next}
   f&&index($0,k":")==1{print k": "v;done=1;next}{print}' \
-  "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
+  "$1" > "$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"; }
 tick() { printf 'TICK: delegate %s %s\n' "$(date '+%m-%d %H:%M')" "$1" >> "$LOG"; }
 spent() { num_or "$(cat "$SPENDF" 2>/dev/null || echo 0)" 0; }
-add_spend() { awk "BEGIN{printf \"%.2f\", $(spent) + $(num_or "$1" 0)}" > "$SPENDF.tmp" && mv "$SPENDF.tmp" "$SPENDF"; }
+add_spend() { # the same function as in runner.sh: lanes and helpers share the ledger
+  n=0
+  until take_dir "$SPENDF.lock"; do
+    n=$((n+1))
+    if [ "$n" -eq 50 ]; then rm -rf "$SPENDF.lock" 2>/dev/null || true; fi
+    [ "$n" -ge 100 ] && break
+    sleep 0.2
+  done
+  awk "BEGIN{printf \"%.2f\", $(spent) + $(num_or "$1" 0)}" > "$SPENDF.tmp.$$" && mv -f "$SPENDF.tmp.$$" "$SPENDF" || true
+  rm -rf "$SPENDF.lock" 2>/dev/null || true
+}
 
 # every cap has a built-in default: HEARTBEAT.md is kind=instance, so an existing
 # install will NOT receive the new keys on --refresh. Never require them.
@@ -80,6 +90,19 @@ active_claims() { # ids of every claim except the runner lane singletons
     echo "$id"
   done
 }
+
+# One level only, so one agent answers for each branch. The depth variable marks a
+# helper; the folder catches one whose CLI did not pass the variable on.
+is_helper() {
+  case "${APSOLUT_AGENT_DEPTH:-0}" in 0) ;; *) return 0 ;; esac
+  case "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")" in
+    "$(basename "$(git -C "$WS" rev-parse --show-toplevel)")"-wt-*) return 0 ;;
+  esac
+  return 1
+}
+# An id becomes a folder name under claims/, and stop deletes that folder: "../work"
+# would be the whole board, and names that start with a dot are the runner's own locks.
+plain_id() { case "$1" in ''|.*|*/*|*\\*) echo "error: '$1' is not a card id" >&2; exit 1 ;; esac; }
 
 case "$SUB" in
 # ---------------------------------------------------------------- status
@@ -129,9 +152,12 @@ tail)
 # ---------------------------------------------------------------- stop
 stop)
   [ $# -ge 1 ] || usage
-  ID=$1
+  ID=$1; plain_id "$ID"
+  if is_helper; then echo "error: stop is refused for a helper — only the agent or person who gave out the card stops it" >&2; exit 1; fi
   c="$WS/claims/$ID"
   [ -d "$c" ] || { echo "error: no active claim for '$ID'" >&2; exit 1; }
+  [ "$(cat "$c/via" 2>/dev/null || true)" = delegate ] || {
+    echo "error: $ID is not a delegation, a runner lane works on it — stop that lane (pid $(cat "$c/pid" 2>/dev/null || echo '?')) and it puts the card back" >&2; exit 1; }
   # flag first: the flag is what makes the parent stand down — its `wait` returns and
   # it sees `stopped`, so it neither releases the claim nor writes RESULT bookkeeping.
   # Read BOTH pids before killing anything (killing the parent can tear down the claim
@@ -175,7 +201,7 @@ stop)
 # ---------------------------------------------------------------- run
 run|--detached-child)
   [ $# -ge 2 ] || usage
-  AGENT=$1; ID=$2; shift 2
+  AGENT=$1; ID=$2; shift 2; plain_id "$ID"
   DETACH=no; NOTE=""; CBUDGET=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -194,6 +220,10 @@ run|--detached-child)
   CID=$(fm_get "$CARD" id)
   [ "$CID" = "$ID" ] || { echo "error: work/$ID.md declares 'id: ${CID:-<none>}' — filename and id: must match (claims, deps and reports are all keyed by <id>.md)" >&2; exit 1; }
 
+  # hold = text from outside (intake.sh) that no person has read yet
+  case "$(fm_get "$CARD" status)" in hold*)
+    echo "error: work/$ID.md is on hold — a person reads it first and sets status: waiting" >&2; exit 1 ;;
+  esac
   if goal_blank "$CARD"; then
     echo "error: work/$ID.md has no goal yet — write under '## Goal' what done means, and under '## Done when' how to check it. A helper knows only what the card says." >&2; exit 1
   fi
@@ -202,14 +232,7 @@ run|--detached-child)
   case "$MAXDEPTH" in 0|0.0)
     echo "error: delegation is switched off here (delegate_max_depth: 0 in HEARTBEAT.md) — a human changes this, not an agent" >&2; exit 1 ;;
   esac
-  # One level only, so one agent answers for each branch. The depth variable marks a
-  # helper; the folder catches one whose CLI did not pass the variable on.
-  HELPER=no
-  case "${APSOLUT_AGENT_DEPTH:-0}" in 0) ;; *) HELPER=yes ;; esac
-  case "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")" in
-    "$(basename "$(git -C "$WS" rev-parse --show-toplevel)")"-wt-*) HELPER=yes ;;
-  esac
-  if [ "$HELPER" = yes ]; then
+  if is_helper; then
     echo "error: you are a helper yourself (or stand in a helper's worktree) — do this work yourself or hand it back to the agent that gave you the card. A main agent runs this from the primary worktree: $(git -C "$WS" rev-parse --show-toplevel)" >&2
     exit 1
   fi

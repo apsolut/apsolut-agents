@@ -415,8 +415,26 @@ down_why() { # $1 list → "agent: why; agent: why"
     printf '%s: %s; ' "$pka" "$(sed -n '1s/^[0-9]* //p' "$adf")"
   done | sed 's/; $//'
 }
+# Long calls run in the background and the runner waits for them. A shell acts on Ctrl-C
+# or TERM only between commands, or during a wait: with an agent in the foreground a
+# stopped runner went on until that agent was done.
+CHILD=""
+wait_child() { CHILD=$!; wcr=0; wait "$CHILD" || wcr=$?; CHILD=""; return "$wcr"; }
+# timeout passes the TERM on to all it started, and kills what is left after its -k
+stop_child() { [ -n "$CHILD" ] || return 0; kill -TERM "$CHILD" 2>/dev/null || true; wait "$CHILD" 2>/dev/null || true; CHILD=""; }
+nap() { sleep "$1" & wait_child || true; }
+trap stop_child EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# a git that was killed leaves this lock, and every later git command there fails
+drop_index_lock() { # $1 worktree
+  dil=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) && rm -f "$dil/index.lock" 2>/dev/null || true
+}
 # run a check command in a worktree with a hard cap; $1 dir, $2 cmd, $3 out (append)
-run_check() { ( cd "$1" && timeout -k 30 $(( CHECK_MIN * 60 )) sh -c "$2" ) >> "$3" 2>&1; }
+run_check() {
+  ( cd "$1" && exec timeout -k 30 $(( CHECK_MIN * 60 )) sh -c "$2" ) >> "$3" 2>&1 < /dev/null &
+  wait_child
+}
 
 # --- prompt rendering: prompts/<role>.md with {{KEY}} filled from files -----------
 # Values travel through files, never argv or env, so cards and diffs of any size or
@@ -462,17 +480,14 @@ run_cli() { # $1 agent, $2 cwd, $3 minutes, $4 prompt file, $5 output file → C
     fi
   fi
   t_start
-  set +e
   if [ "$mode" = stdin ]; then
     ( cd "$2" && APSOLUT_AGENT_DEPTH=1 && export APSOLUT_AGENT_DEPTH && call_env "$3" && \
-      timeout -k 30 $(( $3 * 60 )) sh -c "$c" ) < "$4" > "$5" 2>&1
+      exec timeout -k 30 $(( $3 * 60 )) sh -c "$c" ) < "$4" > "$5" 2>&1 &
   else
     ( cd "$2" && APSOLUT_AGENT_DEPTH=1 && export APSOLUT_AGENT_DEPTH && call_env "$3" && \
-      timeout -k 30 $(( $3 * 60 )) sh -c "$c \"\$1\"" runner "$arg" ) < /dev/null > "$5" 2>&1
+      exec timeout -k 30 $(( $3 * 60 )) sh -c "$c \"\$1\"" runner "$arg" ) < /dev/null > "$5" 2>&1 &
   fi
-  rc=$?
-  set -e
-  return $rc
+  wait_child
 }
 # where a role writes its output inside a worktree, and how the runner collects it
 out_path() { mkdir -p "$1/$OUTD"; rm -rf "${1:?}/$OUTD/$2"; echo "$1/$OUTD/$2"; }
@@ -644,6 +659,9 @@ cleanup() {
   # every step is attempted whatever the one before it did, and nothing runs twice
   set +e
   trap - EXIT INT TERM
+  # first of all: the card goes back on the board below, and an agent that still runs
+  # would share its worktree with the next one
+  stop_child
   if [ -n "$CURRENT_ID" ] && [ -d "$WS/claims/$CURRENT_ID" ]; then
     # the card first, then its claim: a card left "writing" with no claim is found by
     # nobody, a claim left on a waiting card is recovered at the next start
@@ -679,8 +697,6 @@ cleanup() {
 # INT and TERM end the runner. With cleanup as their handler the shell released the
 # claims and then carried on with the night, so a stopped lane kept working.
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
 lock() { # $1 name → spin up to ~10 min for a cross-lane mutex
   n=0; nopid=0
@@ -719,10 +735,13 @@ probe_role() { # $1 agent → 0 when its CLI answers and can use a tool; else PR
   # pipe open, and the probe would wait for it long after its 180 seconds
   pbf="$WS/runs/.probe-$AGENT-$1.out"
   if [ "$(cfg "prompt_$1")" = stdin ]; then
-    ( cd "$PROBE_DIR" && call_env 3 && printf '%s\n' "$PROBE_ASK" | timeout -k 10 180 sh -c "$rcmd" ) > "$pbf" 2>&1 || pbrc=$?
+    printf '%s\n' "$PROBE_ASK" > "$pbf.ask"
+    ( cd "$PROBE_DIR" && call_env 3 && exec timeout -k 10 180 sh -c "$rcmd" ) < "$pbf.ask" > "$pbf" 2>&1 &
   else
-    ( cd "$PROBE_DIR" && call_env 3 && timeout -k 10 180 sh -c "$rcmd \"\$1\"" runner "$PROBE_ASK" ) < /dev/null > "$pbf" 2>&1 || pbrc=$?
+    ( cd "$PROBE_DIR" && call_env 3 && exec timeout -k 10 180 sh -c "$rcmd \"\$1\"" runner "$PROBE_ASK" ) < /dev/null > "$pbf" 2>&1 &
   fi
+  wait_child || pbrc=$?
+  rm -f "$pbf.ask" 2>/dev/null || true
   PROBE_OUT=$(cat "$pbf" 2>/dev/null || true); PROBE_FILE=$pbf; PROBE_RC=$pbrc
   rm -rf "$PROBE_DIR" 2>/dev/null || true
   [ "$pbrc" -ne 0 ] && PROBE_WHY="exited non-zero"
@@ -824,6 +843,7 @@ night_setup() {
 # Put the night branch back on a known tip. A refused merge must never stay on it:
 # every later card starts from that branch. → 0 when the tip is where it should be
 roll_night_back() { # $1 commit
+  drop_index_lock "$NIGHT_WT"
   git -C "$NIGHT_WT" merge --abort >/dev/null 2>&1 || true
   for rw in 0 3 10; do
     [ "$rw" -eq 0 ] || sleep "$rw"
@@ -1202,10 +1222,12 @@ research_round() { # 0 = done (or nothing to do), 4 = the researcher was set asi
   [ -n "$RAG" ] || return 5
   echo "$RR" > "$RROUND_FILE"
   RSTG="$WS/runs/research-$DATE-r$RR"; mkdir -p "$RSTG" "$RDIR"
+  # its prompt names the folder relative to its cwd: a CLI on Windows does not know /tmp/...,
+  # and the reader may write nowhere else
   RTMP=$(mktemp -d); RSTAGE=$(out_path "$RTMP" research); mkdir -p "$RSTAGE"
   if [ -s "$RREQ" ]; then rasks=$(cat "$RREQ"); else rasks="(nothing asked yet: this is the first look. Pick the product choices the goal's text leaves open, three at most.)"; fi
   p_begin
-  pv AGENT "$RAG"; pv GOAL "$(goal_text)"; pv STAGE "$RSTAGE"; pv ASKS "$rasks"; pv HAVE "$(research_index)"
+  pv AGENT "$RAG"; pv GOAL "$(goal_text)"; pv STAGE "$OUTD/research"; pv ASKS "$rasks"; pv HAVE "$(research_index)"
   p_render researcher "$RSTG/.prompt.md"
   guard_begin; tick "research round $RR ($RAG)"
   rrc=0; run_cli "$RAG" "$RTMP" "$HELPER_MIN" "$RSTG/.prompt.md" "$RSTG/.out" || rrc=$?
@@ -1616,7 +1638,7 @@ park() { # $1 reason; the rest = a command that succeeds once a human has fixed 
   if [ "$ONCE" = yes ] || [ "$HUMAN_WAIT" -le 0 ]; then finish "waiting on a human: $pkwhy" 7; fi
   pkw=0
   while :; do
-    sleep "$PARK_POLL"; pkw=$(( pkw + PARK_POLL ))
+    nap "$PARK_POLL"; pkw=$(( pkw + PARK_POLL ))
     [ -f "$WS/ANDON" ] && finish "andon: $(sed -n 's/^reason: //p' "$WS/ANDON")" 5
     if [ "$ARMED" = yes ] && in_stop_window; then finish "waiting on a human: $pkwhy" 7; fi
     if "$@"; then
@@ -1653,7 +1675,7 @@ quota_wait() { # $1 role, $2 its agent list → 0 once an agent is up again; 1 =
     if [ "$ARMED" = yes ] && in_stop_window; then QREASON="$QREASON (stop_time came first)"; return 1; fi
     pick_agent "$2" >/dev/null && break
     qs=$(( qb - $(date +%s) )); [ "$qs" -le "$PARK_POLL" ] || qs=$PARK_POLL; [ "$qs" -ge 1 ] || qs=1
-    sleep "$qs"
+    nap "$qs"
   done
   tick "resumed after $(( ( $(date +%s) - qw0 ) / 60 ))m: quota is back for the $1"
   trail lane "resumed the lane" "quota is back for the $1" "" resumed
@@ -1752,7 +1774,7 @@ while :; do
       fi
     fi
     [ "$DRAIN" = yes ] && finish "board empty" 0
-    tick "idle — no ready cards"; sleep "$POLL"; continue
+    tick "idle — no ready cards"; nap "$POLL"; continue
   fi
 
   take_dir "$WS/claims/$ID" || { sleep 5; continue; }
@@ -1823,28 +1845,35 @@ while :; do
       fi ;;
     esac
     CUTOFF="The runner stopped in the middle of an earlier attempt at this card. You start from a clean tree."
+    drop_index_lock "$WT"
     if [ -n "$jp" ] && git -C "$WT" cat-file -e "$jp^{commit}" 2>/dev/null; then
       jdirty=$(git -C "$WT" status --porcelain | grep -v '\.apsolut-agents' || true)
       if [ "$(git -C "$WT" rev-parse HEAD)" != "$jp" ] || [ -n "$jdirty" ]; then
         # keep all of it: commits under a ref, files not yet committed as a patch. Each
         # interruption gets its own number, so a second one does not replace the first
         jn=1; while git -C "$WT" rev-parse -q --verify "refs/apsolut/attempts/$ID-interrupted$jn" >/dev/null 2>&1 || [ -e "$WS/runs/$ID-interrupted$jn.diff" ]; do jn=$((jn+1)); done
-        jkept=""
+        jkept=""; jsafe=yes
         if [ "$(git -C "$WT" rev-parse HEAD)" != "$jp" ]; then
-          git -C "$WT" update-ref "refs/apsolut/attempts/$ID-interrupted$jn" HEAD 2>/dev/null && jkept="refs/apsolut/attempts/$ID-interrupted$jn"
+          if git -C "$WT" update-ref "refs/apsolut/attempts/$ID-interrupted$jn" HEAD 2>/dev/null; then jkept="refs/apsolut/attempts/$ID-interrupted$jn"; else jsafe=no; fi
         fi
         if [ -n "$jdirty" ]; then
-          git -C "$WT" add -A -- ':!.apsolut-agents' 2>/dev/null || true
-          git -C "$WT" diff --cached --binary HEAD > "$WS/runs/$ID-interrupted$jn.diff" 2>/dev/null && jkept="${jkept:+$jkept, }runs/$ID-interrupted$jn.diff"
+          jdf="$WS/runs/$ID-interrupted$jn.diff"
+          # an empty patch is right only when git sees no difference either
+          if git -C "$WT" add -A -- ':!.apsolut-agents' 2>/dev/null && git -C "$WT" diff --cached --binary HEAD > "$jdf" 2>/dev/null \
+             && { [ -s "$jdf" ] || git -C "$WT" diff --cached --quiet HEAD; }; then jkept="${jkept:+$jkept, }runs/$ID-interrupted$jn.diff"
+          else jsafe=no; fi
         fi
-        git -C "$WT" reset --hard -q "$jp" 2>/dev/null || true
-        git -C "$WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
-        if [ "$(git -C "$WT" rev-parse HEAD)" != "$jp" ] || tracked_dirty "$WT"; then
+        # nothing is thrown away before it is saved
+        if [ "$jsafe" = yes ]; then
+          git -C "$WT" reset --hard -q "$jp" 2>/dev/null || true
+          git -C "$WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
+        fi
+        if [ "$jsafe" = no ] || [ "$(git -C "$WT" rev-parse HEAD)" != "$jp" ] || tracked_dirty "$WT"; then
           # not clean: an attempt started here would be judged on the wrong tree. The
           # marker stays, so the card restarts properly once it is set to waiting.
           tick "blocked $ID (harness): its worktree could not be put back after an interrupted attempt"
           fm_set "$CARD" status blocked; fm_set "$CARD" updated "$DATE"
-          printf '\nAttempted: restart after an interrupted attempt, night %s\nFailed because: the worktree could not be reset to where that attempt started\nBlocked by: harness\nWould unblock: close whatever still has a file open in %s, then set status: waiting\n' "$DATE" "$WT" >> "$CARD"
+          printf '\nAttempted: restart after an interrupted attempt, night %s\nFailed because: what that attempt left could not be saved, or the worktree could not be reset to where it started\nBlocked by: harness\nWould unblock: close whatever still has a file open in %s, then set status: waiting\n' "$DATE" "$WT" >> "$CARD"
           rm -rf "$WS/claims/$ID"; CURRENT_ID=""
           continue
         fi
@@ -1982,8 +2011,7 @@ while :; do
   charge "$OUT" "$(t_min)" "$AGENT"
   collect "$HFW" "$HF"
 
-  GD=$(git -C "$WT" rev-parse --git-dir 2>/dev/null || true)
-  [ -n "$GD" ] && rm -f "$GD/index.lock" 2>/dev/null || true
+  drop_index_lock "$WT"
 
   if throttled "$OUT" "$RC"; then
     wqs=$(reset_secs "$OUT")
@@ -2007,7 +2035,7 @@ while :; do
       salvage_reset "backoff-$bo"
       fm_set "$CARD" status waiting
       release; DID_ONE=no   # --once means one card with an outcome, not one backoff
-      sleep 900; continue
+      nap 900; continue
     fi
     echo "runner: provider throttled $bo times on this card tonight — counting it as a failed attempt" >> "$OUT"
   fi

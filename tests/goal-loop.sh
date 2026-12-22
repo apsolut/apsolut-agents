@@ -529,6 +529,46 @@ run; run; run; run
 check "a runner that is stopped four times has crashed zero times" '[ "$(cat "$T/crash.n")" = 4 ] && grep -q "^status: waiting" "$W/work/T-01.md" && [ "$(awk "NR==1{print \$2}" "$W/runs/.pre-T-01")" = 0 ]'
 fi
 
+if want G40; then
+echo "[G40] what a dead runner left is saved before it is cleaned up, and stopping a runner stops its agent"
+wtof() { sed -n 's/^worktree: *//p' "$W/work/T-01.md"; }
+# the worker commits, leaves loose.txt and takes the runner down with it
+died() {
+  setup "" ''
+  sed -i "s|^cmd_fake: .*|cmd_fake: FAKE_CRASH=$T/crash sh $FAKE|; s|^stale_claim_minutes:.*|stale_claim_minutes: 0|; s|^verifier_agent:.*|verifier_agent:|; s|^review_agent:.*|review_agent:|" "$W/HEARTBEAT.md"
+  git -C "$R" commit -qam crashing
+  echo "$W/claims/.lane-fake/pid" > "$T/crash"
+  card T-01 "make: a.txt"
+  run; rm -f "$T/crash"
+}
+died
+: > "$(git -C "$(wtof)" rev-parse --absolute-git-dir)/index.lock"
+run
+check "a git lock left by the crash does not cost the files it had not committed" 'grep -q "loose 1" "$W/runs/T-01-interrupted1.diff"'
+check "and the card runs again" '[ "$RC" -eq 0 ] && grep -q "^status: review" "$W/work/T-01.md"'
+died
+echo "loose.txt filter=broken" >> "$R/.git/info/attributes"; git -C "$R" config filter.broken.clean false; git -C "$R" config filter.broken.required true
+run
+check "files that cannot be saved are not deleted: the card is blocked" 'grep -q "^status: blocked" "$W/work/T-01.md" && grep -q "could not be saved" "$W/work/T-01.md" && [ "$(cat "$(wtof)/loose.txt")" = "loose 1" ]'
+setup "" ''
+cat > "$T/slow.sh" <<EOF
+P=\$(cat)
+case "\$P" in *"working alone and headless"*) : > "$T/in-worker"; sleep 60; : > "$T/worker-went-on"; exit 0;; esac
+printf '%s\n' "\$P" | sh $FAKE
+EOF
+sed -i "s|^cmd_fake: .*|cmd_fake: sh $T/slow.sh|" "$W/HEARTBEAT.md"; echo "prompt_fake: stdin" >> "$W/HEARTBEAT.md"; git -C "$R" commit -qam slow
+card T-01 "make: a.txt"
+( cd "$R" && exec sh .apsolut-agents/scripts/runner.sh fake --drain ) > "$T/runner.out" 2>&1 &
+RPID=$!
+i=0; until [ -f "$T/in-worker" ] || [ "$i" -ge 240 ]; do sleep 1; i=$((i+1)); done
+S0=$(date +%s); kill -TERM "$(cat "$W/claims/.lane-fake/pid")"
+RC=0; wait "$RPID" || RC=$?
+TOOK=$(( $(date +%s) - S0 ))
+check "TERM ends the runner while its agent works, not when the agent is done (${TOOK}s)" '[ "$RC" -eq 143 ] && [ "$TOOK" -lt 40 ]'
+sleep $(( TOOK < 62 ? 62 - TOOK : 1 ))
+check "the agent was stopped too, and the card is back" '[ ! -f "$T/worker-went-on" ] && grep -q "^status: waiting" "$W/work/T-01.md" && [ ! -d "$W/claims/T-01" ]'
+fi
+
 if want G39; then
 echo "[G39] worktree.sh loose: what was started and not finished"
 setup "" '' "keep_branches: snapshot/*"
@@ -558,4 +598,4 @@ echo z > "$R/z.txt"; git -C "$R" add z.txt; git -C "$R" commit -qm z
 check "the session end prints it, a commit not pushed included, and the board has it" 'has "1 commit(s) on main not pushed" && grep -q "^loose ends: " "$W/STATUS.md"'
 fi
 
-suite_end goal-loop 162
+suite_end goal-loop 167

@@ -100,8 +100,8 @@ Decisions arising from either go to `DECISIONS.md` as usual. See `runs/README.md
 
 ## 6. Push / ship (standing agreement)
 
-- **Committed ≠ done.** Green (per `PROJECT.md`) → push **unless** the log or human says
-  `HOLD`. Session end always states `PUSHED | HOLD | FAILED`. Agents never override a HOLD. `scripts/push-lock.sh on` makes git refuse a push meanwhile.
+- **Committed ≠ done, and pushing is the human's call.** Push when the human asked for it
+  or `PROJECT.md` says agents may, and never under a `HOLD`. Session end always states `PUSHED | HOLD | FAILED`. Agents never override a HOLD. `scripts/push-lock.sh on` makes git refuse a push meanwhile.
 - **Green is a claim about a commit — state it as one.** The scripts stamp
   `green_cmd @ <commit>` in run output; for by-hand claims, quote the check and
   `git rev-parse HEAD` from the same shell. Scope negative claims ("no callers",

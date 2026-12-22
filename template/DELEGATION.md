@@ -185,8 +185,8 @@ for subagent fan-outs, and for the same reason:
 - **State the verdict on every branch you leave behind.** Merged, kept-for-later with a
   reason, or deleted. `delegate.sh status` lists cards sitting in `review` precisely so
   the next session can see what you left undecided.
-- **`Committed ≠ done` applies to your delegates' work too.** A delegate cannot push, so
-  its work is *by construction* not done until you merge and push it.
+- **`Committed ≠ done` applies to your delegates' work too.** A delegate cannot push or
+  merge. Until its branch is merged and pushed (the human's call), say so at session end.
 - **Prefer fresh eyes for judgement verdicts.** `green_cmd` decides mechanically;
   where only judgement can verdict (a design, a review, a doc), route the read to an
   agent that didn't produce it when the roster allows — after three correction rounds

@@ -290,4 +290,87 @@ mv "$HK" "$T/mine2"; mkdir -p "$R/.husky/_"; git -C "$R" config core.hooksPath .
 lead sh $PL on; check "hooks that live in the repo (Husky) are not touched either" '[ "$LRC" -eq 1 ] && [ ! -e "$R/.husky/_/pre-push" ] && [ ! -e "$HK" ]'
 fi
 
-suite_end lead 68
+if want D14; then
+echo "[D14] stop ends one delegation, and nothing else"
+day; stub <<E2
+: > "$T/started"; sleep 60; : > "$T/went-on"
+E2
+card T-01 ""; card T-02 ""
+lead sh $DEL stop ../work
+check "a path is not a card id: the board is still there" '[ "$LRC" -eq 1 ] && [ -f "$W/work/T-01.md" ]'
+mkdir -p "$W/claims/.lane-x"; lead sh $DEL stop .lane-x
+check "nor is a lock of the runner" '[ "$LRC" -eq 1 ] && [ -d "$W/claims/.lane-x" ]'
+mkdir -p "$W/claims/T-02"; sleep 60 & LANE=$!; echo "$LANE" > "$W/claims/T-02/pid"
+lead sh $DEL stop T-02
+check "a card a runner lane works on is refused, and the lane lives" '[ "$LRC" -eq 1 ] && grep -q "runner lane" "$T/lead.out" && kill -0 "$LANE" && [ -d "$W/claims/T-02" ]'
+kill "$LANE" 2>/dev/null || true; rm -rf "$W/claims/T-02" "$W/claims/.lane-x"
+lead sh $DEL run stub T-01 --detach
+i=0; until [ -f "$T/started" ] || [ "$i" -ge 120 ]; do sleep 1; i=$((i+1)); done
+lead env APSOLUT_AGENT_DEPTH=1 sh $DEL stop T-01
+check "a helper cannot stop another one" '[ "$LRC" -eq 1 ] && [ -d "$W/claims/T-01" ]'
+lead sh $DEL stop T-01
+check "the main agent can: the helper is gone and the card is back" '[ "$LRC" -eq 0 ] && [ ! -d "$W/claims/T-01" ] && [ "$(st T-01)" = waiting ] && [ ! -f "$T/went-on" ]'
+fi
+
+if want D15; then
+echo "[D15] what no person has read yet, no helper gets; and no helper lifts a stop"
+day; stub <<E2
+: > "$T/ran"
+$COMMIT
+E2
+card T-01 ""; sed -i 's/^status: .*/status: hold/' "$W/work/T-01.md"
+lead sh $DEL run stub T-01
+check "a card on hold is refused and stays on hold" '[ "$LRC" -eq 1 ] && grep -q "on hold" "$T/lead.out" && [ ! -f "$T/ran" ] && [ "$(st T-01)" = hold ]'
+card T-02 ""; lead sh $WTS spawn stub T-02; mkdir -p "$(wt T-02)/sub"
+echo "reason: a test" > "$W/ANDON"
+SUBRC=0; ( cd "$(wt T-02)/sub" && sh "$W/scripts/andon.sh" clear ) > "$T/lead.out" 2>&1 || SUBRC=$?
+check "an Andon is not cleared from a folder inside a helper's worktree" '[ "$SUBRC" -eq 1 ] && [ -f "$W/ANDON" ]'
+SUBRC=0; ( cd "$(wt T-02)/sub" && APSOLUT_GH="$ROOT/tests/fake-gh.sh" sh "$W/scripts/intake.sh" --ready 3 ) > "$T/lead.out" 2>&1 || SUBRC=$?
+check "nor are issues taken in from there" '[ "$SUBRC" -eq 1 ] && [ ! -f "$W/work/GH-3.md" ]'
+lead sh .apsolut-agents/scripts/andon.sh clear
+check "the human clears it from the project" '[ "$LRC" -eq 0 ] && [ ! -f "$W/ANDON" ]'
+fi
+
+if want D16; then
+echo "[D16] a rejected card: everything in its worktree is kept, and it can be tried again"
+day; stub <<E2
+$COMMIT
+E2
+printf '\000\001old' > "$R/pic.bin"; git -C "$R" add pic.bin; git -C "$R" commit -qm pic
+card T-01 ""
+lead sh $DEL run stub T-01
+U=$(printf 'note-\303\274.txt'); OLD=$(git -C "$R" rev-parse agent/stub/T-01)
+printf '\000\002new' > "$(wt T-01)/pic.bin"; cp "$(wt T-01)/pic.bin" "$T/pic.new"; echo words > "$(wt T-01)/$U"
+lead sh $WTS done T-01 --reject "not like this"
+EVD="$W/runs/evidence/T-01"
+check "a file name with an accent is kept" '[ "$LRC" -eq 0 ] && [ "$(cat "$EVD/untracked/$U")" = words ]'
+git -C "$R" worktree add -q --detach "$T/look" "$OLD"
+check "a changed binary file is in the patch, whole" 'git -C "$T/look" apply "$EVD/diff.patch" && cmp -s "$T/look/pic.bin" "$T/pic.new"'
+sed -i 's/^status: .*/status: waiting/' "$W/work/T-01.md"
+lead sh $DEL run stub T-01
+check "set to waiting, it runs again" '[ "$LRC" -eq 0 ] && grep -q "T-01 round 2: green" "$T/lead.out" && [ "$(st T-01)" = review ]'
+check "without the commits that were turned down; those are kept under a ref" '! git -C "$R" merge-base --is-ancestor "$OLD" agent/stub/T-01 && [ "$(git -C "$R" rev-parse refs/apsolut/attempts/T-01-earlier1)" = "$OLD" ]'
+echo again > "$(wt T-01)/again.txt"; lead sh $WTS done T-01 --reject "nor like this"
+check "rejected twice: both are kept" '[ "$(cat "$EVD-2/untracked/again.txt")" = again ] && [ "$(cat "$EVD/untracked/$U")" = words ]'
+card T-02 ""; lead sh $WTS spawn stub T-02; sed -i 's/^status: .*/status: waiting/' "$W/work/T-02.md"
+lead sh $WTS spawn stub T-02
+check "a second spawn beside a live worktree is refused, and the card is as it was" '[ "$LRC" -ne 0 ] && [ "$(st T-02)" = waiting ]'
+fi
+
+if want D17; then
+echo "[D17] helpers that finish together are all paid for, and none loses its work"
+day; echo "delegate_max_concurrent: 6" >> "$W/HEARTBEAT.md"; git -C "$R" commit -qam six
+stub <<E2
+: > "$T/ready-\$\$"; i=0
+until [ "\$(ls "$T"/ready-* | wc -l)" -ge 6 ] || [ "\$i" -ge 300 ]; do sleep 0.2; i=\$((i+1)); done
+$COMMIT
+echo '{"total_cost_usd": 0.10}'
+E2
+for n in 1 2 3 4 5 6; do card "T-0$n" ""; lead sh $WTS spawn stub "T-0$n"; done
+ps6=""; for n in 1 2 3 4 5 6; do ( cd "$R" && sh $DEL run stub "T-0$n" ) > "$T/d$n.out" 2>&1 & ps6="$ps6 $!"; done
+for p in $ps6; do wait "$p" || true; done
+check "the ledger holds all six" '[ "$(cat "$W/runs/.spend-$(D)")" = 0.60 ]'
+check "every card is in review" '[ "$(cat "$W"/work/T-0?.md | grep -c "^status: review")" = 6 ]'
+fi
+
+suite_end lead 85

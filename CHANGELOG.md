@@ -3,6 +3,35 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## Unreleased
+
+Bugs found by a review with Gemini Carbon, each reproduced before it was fixed.
+
+### Fixed
+- **`delegate.sh stop ../work` deleted the whole board.** stop now takes a card id and
+  nothing else, only for a card `delegate.sh` gave out, and not from a helper.
+- **A crash could cost files that were not committed yet.** A git lock left behind made the
+  backup come out empty, and the clean-up then deleted the files. Nothing is cleaned up
+  before it is saved; when saving fails the card is blocked and its worktree is left alone.
+- **`worktree.sh done --reject` and `--jar` lost changed binary files and files with an
+  accent in the name.** Both are kept now, and anything not copied is listed.
+- **A rejected card could not be tried again.** It starts over; the commits you turned down
+  are kept under `refs/apsolut/attempts/<id>-earlier<n>`.
+- **`delegate.sh run` took cards on `hold`,** such as a GitHub issue nobody has read yet.
+- **An Andon could be cleared, and issues taken in, from a subfolder of a helper's worktree.**
+- **Helpers that finished together lost spend and could stop before their work was saved.**
+- **A runner that was stopped went on until its agent was done.** Ctrl-C and TERM now stop
+  the agent, then the runner. On Windows a program that the agent's CLI started itself may
+  still outlive it, as with a timeout.
+- **Mode free on Windows: the researcher could not save its briefs,** because its prompt
+  named a `/tmp/...` folder.
+
+### Changed
+- `PROTOCOL.md` and `DELEGATION.md` no longer say to push when green: the human asks for it,
+  or `PROJECT.md` allows it. `NIGHTSHIFT.md` no longer promises that human gates from
+  `PROJECT.md` are checked at night: `protect:` does that.
+
+
 ## v0.19.0 — 2026-12-22
 
 ### Added

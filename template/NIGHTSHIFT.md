@@ -50,8 +50,8 @@ non-destructive when a foreman is reading the output (`delegate.sh`).
   doesn't actually have: the 3am agent treats every word on the card as law.
 - `files:` declared **and tracked** — a worktree contains only tracked files, so a
   gitignored input (or an untracked helper `green_cmd` relies on) is invisible to
-  the agent; `doctor.sh` flags both. Cards touching `PROJECT.md` human-gate paths
-  are never claimed.
+  the agent; `doctor.sh` flags both. The human gates in `PROJECT.md` are
+  prose that no script reads: put a path no card may change in `protect:`.
 - Optional `after: [T-01]` dependency edges and `budget: 30` (minutes) override.
 - Optional `risk: [schema]` tags (PLAYBOOK §4). A tag listed in `risk_tags` sends the
   card to `risk_verifier_agent`, and in goal mode keeps it off the night branch until
