@@ -3,7 +3,7 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
-## Unreleased
+## v0.19.0 — 2026-12-22
 
 ### Added
 - **Command Code as an agent.** `cmd_commandcode` in `template/HEARTBEAT.md`; copy the line
@@ -20,7 +20,7 @@ upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 - **A test suite that was stopped kept running.** When the shell that started it was killed,
   the suite and its lanes ran on unseen. Now everything a suite started is stopped with it:
   on an interrupt, when a shell above it dies, and at a time limit (`SUITE_MINUTES`, three
-  hours by default). Such a run is never green. Only `tests/` changed: nothing to upgrade.
+  hours by default). Such a run is never green. This one is in `tests/` only.
 
 ## v0.18.0 — 2026-12-22
 
