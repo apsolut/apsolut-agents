@@ -8,6 +8,7 @@
 # Fixtures of failed rounds are kept and their paths printed.
 # Run: sh tests/stress-two-lanes.sh 10   (CI runs four rounds)
 set -u
+. "$(dirname "$0")/guard.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd); N=${1:-8}
 # With core.fsmonitor on in the user's own git config, every fixture repo and worktree
 # starts a watcher that never exits. Hundreds had piled up and slowed every process start.

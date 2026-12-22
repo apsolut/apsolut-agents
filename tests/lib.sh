@@ -5,6 +5,7 @@
 # A throwaway repo, a fresh install, a board, then asserts. No model is called.
 # KEEP=1 keeps the fixture repos for inspection.
 
+. "$(dirname "$0")/guard.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # With core.fsmonitor on in the user's own git config, every fixture repo and worktree
 # starts a watcher that never exits. Hundreds had piled up and slowed every process start.
@@ -127,6 +128,6 @@ EOF
   git -C "$R" config user.signingkey "key::ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFake"
   git -C "$R" config commit.gpgsign true
 }
-# run something once the lane has parked (never loops for more than two minutes)
+# run something once the lane has parked (gives up after about twenty minutes)
 when_parked() { ( i=0; until grep -q "PARKED" "$W/agent-log.md" 2>/dev/null || [ "$i" -ge 1200 ]; do sleep 1; i=$((i+1)); done; sleep 1; eval "$1" ) & }
 logins() { sed -i "s|^cmd_fake: .*|cmd_fake: FAKE_LOGOUT=$T/signed-out sh $FAKE|; s|^cmd_fakev: .*|cmd_fakev: FAKE_LOGOUT=$T/signed-out sh $FAKE|" "$W/HEARTBEAT.md"; git -C "$R" commit -qam logins; }

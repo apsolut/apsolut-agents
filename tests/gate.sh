@@ -6,6 +6,8 @@
 # The last line says what did NOT run. GATE_STRICT=1 (CI) turns a check that could not
 # run into a failure. Exit 0 green, 1 red.
 set -eu
+GUARD_MINUTES=360
+. "$(dirname "$0")/guard.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 # With core.fsmonitor on in the user's own git config, every fixture repo and worktree
 # starts a watcher that never exits. Hundreds had piled up and slowed every process start.
@@ -131,6 +133,27 @@ s_wire() {
   fresh; mkdir "$P/.claude"; printf '@AGENTS.md\n' > "$P/.claude/CLAUDE.md"; wire
   must "and one that points at another file does not count" '[ "$(hits "$P/.claude/CLAUDE.md")" = 1 ] && [ "$(hits "$P/AGENTS.md")" = 1 ]'
 }
+# a stopped suite leaves nothing running (tests/guard.sh): once with a signal, once with the
+# shell above it killed, which sends none. The stand-in suite has a child in its own group
+# and one whose parent is gone.
+s_guard() {
+  [ -r /proc/self/environ ] || { echo "no /proc on this system"; return 3; }
+  cp tests/guard.sh "$TMP/"
+  printf '%s\n' 'set -eu' '. "$(dirname "$0")/guard.sh"' '( sh -c "while :; do echo x >> $1.a; sleep 1; done" & )' \
+    'timeout 90 sh -c "while :; do echo x >> $1.b; sleep 1; done"' > "$TMP/hang.sh"
+  printf '%s\n' '( sh "$1/hang.sh" "$1/$2"; echo "$?" > "$1/$2.rc" ) &' 'wait' > "$TMP/launch.sh"
+  printf '%s\n' '. "$(dirname "$0")/guard.sh"' 'exit 7' > "$TMP/seven.sh"
+  rc=0; env -u SUITE_GUARD sh "$TMP/seven.sh" || rc=$?; [ "$rc" = 7 ] || { echo "the exit code of a suite is lost: $rc"; return 1; }
+  up() { i=0; until [ -s "$TMP/$1.a" ] && [ -s "$TMP/$1.b" ]; do i=$((i+1)); [ "$i" -lt 60 ] || { echo "$1 never started"; return 1; }; sleep 1; done; }
+  still() { n=$(cat "$TMP/$1".[ab] | wc -l); sleep 3; [ "$(cat "$TMP/$1".[ab] | wc -l)" = "$n" ] || { echo "$1: something still runs"; return 1; }; }
+  env -u SUITE_GUARD sh "$TMP/hang.sh" "$TMP/term" & p=$!
+  up term; kill -TERM "$p"; rc=0; wait "$p" || rc=$?
+  [ "$rc" = 143 ] || { echo "a stopped suite exits with $rc"; return 1; }; still term
+  env -u SUITE_GUARD sh "$TMP/launch.sh" "$TMP" gone & p=$!
+  up gone; kill -KILL "$p"
+  i=0; until [ -s "$TMP/gone.rc" ]; do i=$((i+1)); [ "$i" -lt 60 ] || { echo "the suite did not notice"; return 1; }; sleep 1; done
+  [ "$(cat "$TMP/gone.rc")" = 124 ]; still gone
+}
 s_eval() { env -u ONLY -u AGENT_CMD -u REF sh tests/eval-rules.sh; }
 s_lead() { env -u ONLY sh tests/lead.sh; }
 s_goal() { env -u ONLY sh tests/goal-loop.sh; }
@@ -147,6 +170,7 @@ step "nothing of this repo leaks into template/" s_leak
 step "start-up reading stays small" s_startup
 step "install, refresh and wire" s_install
 step "wire leaves the user's own instruction files intact" s_wire
+step "a stopped suite leaves nothing running" s_guard
 NOT=""
 if [ "$FULL" = yes ]; then
   step "a day with a main agent" s_lead

@@ -24,6 +24,9 @@ set -eu
 # A run takes many minutes and sh reads a script as it goes, so it works from a copy of
 # this file and of the template: an edit meanwhile cannot break it or mix two versions.
 if [ -z "${EVAL_BASE:-}" ]; then
+  # real sessions have their own limit each; this one is only for a run that hangs
+  [ -z "${AGENT_CMD:-}" ] || GUARD_MINUTES=$(( ${MINUTES:-15} * ${REPS:-1} * 12 + 60 ))
+  . "$(dirname "$0")/guard.sh"
   EVAL_ROOT=$(cd "$(dirname "$0")/.." && pwd); EVAL_BASE=$(mktemp -d); export EVAL_ROOT EVAL_BASE
   cp "$0" "$EVAL_BASE/eval-rules.sh"; mkdir "$EVAL_BASE/src"
   if [ -n "${REF:-}" ]; then git -C "$EVAL_ROOT" archive -o "$EVAL_BASE/src.tar" "$REF"; ( cd "$EVAL_BASE/src" && tar -xf ../src.tar )
