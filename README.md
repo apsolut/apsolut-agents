@@ -61,8 +61,8 @@ Prefer to do it yourself? See [Quickstart](#quickstart).
 > run one small night (the recording below) and one long night on a large website project:
 > about five hours, Codex, Grok and Antigravity working side by side, 19 cards merged onto
 > the night branch, the goal met after a bit over two hours. It was not hands-off: one lane
-> died and was restarted, and two stopped early after repeated failures. The free run has
-> not been tried with real models yet. Start with one supervised card (`--once`).
+> died and was restarted, and two stopped early after repeated failures. The free run
+> has done one short night (40 minutes, four cards) on a small test project. Start with one supervised card (`--once`).
 
 ![The morning after a real night: the goal, the report, the decision trail, and an untouched main](docs/demo/night.gif)
 
@@ -399,8 +399,8 @@ ends the night. In mode 3 a **researcher** looks at how the products you name ha
 an open question, and a card that decides must cite what it found. In the morning
 `worktree.sh done NIGHT-<date> --merge --upto goal` lands the night up to the
 milestone and leaves the rest for review. Details: `NIGHTSHIFT.md`, "The whole
-night". Mode 2 has run one real night. Mode 3 has only run against the fake agent, so
-watch the first one.
+night". Mode 2 has run one real night, mode 3 one short one on a test project, so watch
+your first.
 
 </details>
 

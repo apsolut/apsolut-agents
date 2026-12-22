@@ -3,6 +3,19 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## v0.17.1 — 2026-12-22
+
+### Added
+- **The night report names cards that took lines out of existing tests.** A loosened test
+  can make wrong work look right. The card still lands; "Waiting on you" shows the files
+  and the `git diff` to read. Imports and blank lines do not count. Tests are found by name: a `test`, `tests`, `spec`,
+  `specs`, `__tests__` or `e2e` folder, `name.test.x`, `name_test.x`, `test_name.x`.
+
+### Fixed
+- **The gate judged each step by its last command only** (`tests/gate.sh`, for work on this
+  repo and in CI). An installer that damaged a file passed. It also checks now that
+  `--refresh` keeps the files that are yours. The code it had passed is green in the fixed gate.
+
 ## v0.17.0 — 2026-12-22
 
 ### Changed
