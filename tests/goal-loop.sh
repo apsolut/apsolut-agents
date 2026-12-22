@@ -569,6 +569,16 @@ sleep $(( TOOK < 62 ? 62 - TOOK : 1 ))
 check "the agent was stopped too, and the card is back" '[ ! -f "$T/worker-went-on" ] && grep -q "^status: waiting" "$W/work/T-01.md" && [ ! -d "$W/claims/T-01" ]'
 fi
 
+if want G41; then
+echo "[G41] a backslash in the goal stays one"
+setup 'a.txt in C:\\new and \\temp' 'test -f a.txt'
+card T-01 "make: a.txt"; run
+check "the night card keeps the goal as it was written" '[ "$RC" -eq 0 ] && grep -qF -e "a.txt in C:\new and \temp" "$W/work/NIGHT-$(D).md"'
+check "the command in the report has its \\t, not a tab" 'grep -qF -e "-s\$'"'"'\t'"'"'" "$W/reports/$(D).md"'
+( cd "$R" && sh .apsolut-agents/scripts/session-end.sh fake HOLD 'left C:\temp\new as it was' ) > /dev/null 2>&1
+check "so does a session-end summary in the log" 'grep -qxF -e "left C:\temp\new as it was" "$W/agent-log.md"'
+fi
+
 if want G39; then
 echo "[G39] worktree.sh loose: what was started and not finished"
 setup "" '' "keep_branches: snapshot/*"
@@ -598,4 +608,4 @@ echo z > "$R/z.txt"; git -C "$R" add z.txt; git -C "$R" commit -qm z
 check "the session end prints it, a commit not pushed included, and the board has it" 'has "1 commit(s) on main not pushed" && grep -q "^loose ends: " "$W/STATUS.md"'
 fi
 
-suite_end goal-loop 167
+suite_end goal-loop 170

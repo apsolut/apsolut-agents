@@ -42,7 +42,7 @@ case "$OWN" in
     {
       echo
       echo "### $AGENT — $TODAY — $TOKEN"
-      [ -n "$SUMMARY" ] && echo "$SUMMARY"
+      [ -n "$SUMMARY" ] && printf '%s\n' "$SUMMARY"
     } >> "$LOG"
     echo "appended: ### $AGENT — $TODAY — $TOKEN" ;;
 esac

@@ -3,6 +3,13 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## Unreleased
+
+### Fixed
+- **A worktree path with a space in it broke the worktree table in `STATUS.md`.**
+- **A `\n` or `\t` in the goal text broke the night card,** for example `C:\new`. On Linux
+  the same happened to a session-end summary and to one command in the night report.
+
 ## v0.19.1 — 2026-12-22
 
 Bugs found by a review with Gemini Carbon, each reproduced before it was fixed.

@@ -50,14 +50,16 @@ fi
 WT_ROWS=""
 WT_PATHS=$(git -C "$REPO" worktree list --porcelain | awk '/^worktree /{print substr($0,10)}')
 PRIMARY_WT=$(echo "$WT_PATHS" | head -1)
-for wt in $WT_PATHS; do
+while IFS= read -r wt; do   # one path per line: a path can have a space in it
   [ "$wt" = "$PRIMARY_WT" ] && continue
   wb=$(git -C "$wt" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
   wc_=$(git -C "$wt" log -1 --oneline 2>/dev/null || echo "?")
   wd=$(git -C "$wt" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
   WT_ROWS="${WT_ROWS}| \`$wt\` | \`$wb\` | $wc_ | $wd |
 "
-done
+done <<EOF
+$WT_PATHS
+EOF
 [ -z "$WT_ROWS" ] && WT_ROWS="| _(none)_ | — | — | — |
 "
 

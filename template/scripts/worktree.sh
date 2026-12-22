@@ -42,7 +42,9 @@ fm_set() { # $1=file $2=key $3=value — set (replace, or INSERT if missing) a f
   # with "worktree path '' is not a spawned worktree" (found by the doctor test board).
   # \r? everywhere: a card saved with Windows line endings (an editor, or git with
   # core.autocrlf) is still a card. runner.sh reads them the same way.
-  awk -v k="$2" -v v="$3" '
+  # the value goes through the environment: awk -v would turn a \n or \t in it into the real thing
+  FM_V="$3" awk -v k="$2" '
+    BEGIN { v=ENVIRON["FM_V"] }
     NR==1 && $0 ~ /^---\r?$/ { infm=1; print; next }
     infm && $0 ~ /^---\r?$/  { if (!done) print k ": " v; infm=0; print; next }
     infm && index($0, k ":") == 1 { print k ": " v; done=1; next }
