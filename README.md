@@ -13,8 +13,8 @@ Runs with:
 
 A drop-in folder of markdown and small shell scripts that lets the coding CLIs you
 already have (Claude Code, Codex, Grok, Antigravity, …) work **one repo** together:
-unattended through the night, or side by side during the day. A second model checks
-every change before it counts. Nothing lands on your default branch until you merge it,
+unattended through the night, or side by side during the day. Name a second model as the
+verifier and it checks every change before it counts. Nothing lands on your default branch until you merge it,
 or the agent you are working with does after reading the diff.
 
 No server, no daemon, no framework. Markdown + git + POSIX sh (Git Bash on Windows).
@@ -79,8 +79,8 @@ and the planner added the card the two hand-written ones had missed.
   by a missing tool. For a night that must not reach your mail or CRM, add
   `--strict-mcp-config` to the Claude line. `doctor.sh` tells you which mode you
   are in.
-- **An independent verifier.** A different model runs each change and returns a
-  verdict. The author's "done" is treated as a claim.
+- **An independent verifier.** Set `verifier_agent:` and a different model runs each
+  change and returns a verdict. The author's "done" is treated as a claim.
 - **Agents that drive agents.** Any agent can dispatch another agent's CLI on a card,
   watch it, correct it and decide. Caps are enforced by scripts.
 - **One place to look.** One append-only log, one state file whose facts are derived
@@ -119,6 +119,19 @@ lane's progress in colour and a summary at the end.
 
 ## How a night works
 
+1. **Pick a card.** Its `check:` must fail first, or it proves nothing and the card is refused.
+2. **Do the work.** An agent works in its own copy of the project, test first.
+3. **Judge it.** Scripts run your tests and the check. Then a second model tries the change.
+4. **Land it or retry.** Good work merges onto the night branch. A failure goes back once
+   with the reason, then the card is blocked and says why.
+5. **Carry on.** When the cards run out and the goal is not met, a planner writes more.
+6. **Morning.** You read one report and merge what you accept.
+
+This is a night with a goal (`done_cmd:`) and a verifier. Both are off until you set them.
+
+<details>
+<summary>Show the full diagram</summary>
+
 ```mermaid
 flowchart TD
   card["card: waiting"] --> pre{"its check fails<br/>before any change?"}
@@ -129,17 +142,35 @@ flowchart TD
   retry --> worker
   gates -- "green" --> verifier{"verifier:<br/>a different model<br/>runs the change"}
   verifier -- "rejects" --> retry
-  verifier -- "verified" --> night["merged onto the night branch"]
+  verifier -- "verified" --> merge{"merges onto the night<br/>branch, still green?"}
+  merge -- "no" --> retry
   retry -- "attempts used up" --> blocked["blocked, with a reason:<br/>task, rule or cli"]
-  night --> goal{"board empty:<br/>is done_cmd green?"}
+  merge -- "yes, and the board is empty" --> goal{"is done_cmd green?"}
   goal -- "no" --> planner["planner writes<br/>the next cards"]
   planner --> card
-  goal -- "yes" --> report["morning report.<br/>You merge the night branch."]
+  goal -- "yes, mode default" --> report["morning report.<br/>You merge the night branch."]
+  goal -- "yes, mode own or free" --> explorer["explorer writes more cards<br/>from the goal's own text"]
+  explorer --> card
+  explorer -- "stop time, or<br/>nothing left worth doing" --> report
 ```
+
+The advisor is optional too: without one, the worker retries with the failure alone.
+
+</details>
+
+- **Your first night is simpler.** With no goal there is no night branch and no planner:
+  each finished card waits on its own branch for you, and the night ends when the board is
+  empty. With no verifier, your tests and each card's `check:` are the only judges.
+- **A night can also end early:** at the stop time, when the planner needs a human, when two
+  rounds in a row land nothing, when too many cards fail in a row, or when it waits on you
+  (a locked signing key, a signed-out CLI). The report says which.
 
 Every step is a row in `runs/trail-<date>.tsv`, with a pointer to the evidence.
 
 ## What the morning looks like
+
+<details>
+<summary>Show a report</summary>
 
 The runner writes one report per night. This excerpt (trimmed) is real output from the test
 suite, where a scripted agent's first attempt was rejected by the verifier and its
@@ -161,9 +192,14 @@ Call: 🟢 merge as is
 The full report and its decision trail: [`docs/sample-night-report.md`](docs/sample-night-report.md).
 For a night run by real models, see [`docs/demo/night-report.md`](docs/demo/night-report.md).
 
+</details>
+
 ## The runner enforces; the prompts only explain
 
 Every rule a script can check lives in `runner.sh`, not in a prompt:
+
+<details>
+<summary>Show the ten rules</summary>
 
 - **Test first.** A card's `check:` must fail before the change and pass after.
 - **The judge is off limits.** `protect:` paths (the tests behind the goal, the green
@@ -190,7 +226,12 @@ Every rule a script can check lives in `runner.sh`, not in a prompt:
 Details: [`template/NIGHTSHIFT.md`](template/NIGHTSHIFT.md). History of each rule:
 [`CHANGELOG.md`](CHANGELOG.md).
 
+</details>
+
 ## Why this, and not…
+
+<details>
+<summary>Compared with built-in agents, frameworks and a plain loop</summary>
 
 - **…the agents and loops built into each CLI?** They work within one vendor, and the
   model that wrote the code also judges it. Here the verifier is a different model,
@@ -202,6 +243,8 @@ Details: [`template/NIGHTSHIFT.md`](template/NIGHTSHIFT.md). History of each rul
   attempts, no record of why it did what it did, and nothing that stops it from
   weakening the tests to get to green.
 
+</details>
+
 ## Install
 
 One-liner, no clone needed (from inside your project):
@@ -209,6 +252,9 @@ One-liner, no clone needed (from inside your project):
 ```
 curl -fsSL https://raw.githubusercontent.com/apsolut/apsolut-agents/main/install.sh | sh -s -- . --wire
 ```
+
+<details>
+<summary>Pin a version, preview, install by hand, upgrade</summary>
 
 Pin a release with `--tag vX.Y.Z`. Add `--dry-run` to print every file it would
 write plus the exact `CLAUDE.md` block, changing nothing. Alternatives:
@@ -244,7 +290,12 @@ sh .apsolut-agents/scripts/upgrade.sh --dry-run   # show add/update/keep, write 
 upgrade; `VERSION` records what you're on. After an upgrade, run `doctor.sh`: your
 `HEARTBEAT.md` is never rewritten, and doctor says which newer settings it lacks.
 
+</details>
+
 ## The tier model
+
+<details>
+<summary>Show the three tiers</summary>
 
 | Tier | Use when | Adds |
 |---|---|---|
@@ -254,7 +305,12 @@ upgrade; `VERSION` records what you're on. After an upgrade, run `doctor.sh`: yo
 
 Start at Tier 0. Golden rule: don't build Tier 2 before concurrent edits actually hurt.
 
+</details>
+
 ## How Tier-2 concurrency works (30 seconds)
+
+<details>
+<summary>Show how</summary>
 
 ```
 sh .apsolut-agents/scripts/worktree.sh spawn grok T-014
@@ -265,12 +321,17 @@ gives agent *grok* an isolated checkout on branch `agent/grok/T-014`, with a
 its worktree, talks in the shared log, and merges back through a normal git merge.
 The log and state never fork — that's the whole trick. Spec: [`template/WORKTREES.md`](template/WORKTREES.md).
 
+</details>
+
 ## Agents drive other agents (Tier 2)
 
 Any agent in the roster can run any other agent's CLI as a subordinate worker and stay
 in charge of it — Claude driving Grok, Grok driving Claude, either driving Codex or
 Antigravity. Symmetric by design: the session you sit in can be any of them
 ([what each one needs](template/DELEGATION.md#0-your-cli-as-the-main-agent)).
+
+<details>
+<summary>Commands, and what keeps it safe</summary>
 
 ```
 sh .apsolut-agents/scripts/delegate.sh run grok T-014            # dispatch and wait (--detach: don't)
@@ -294,6 +355,8 @@ raise a cap. Protocol: [`template/DELEGATION.md`](template/DELEGATION.md).
 The unattended variant is the night shift above: same cards, same claim mutex, same
 spend ledger, so the two never collide. [`template/NIGHTSHIFT.md`](template/NIGHTSHIFT.md).
 
+</details>
+
 ## Run the night until the final product (goal loop)
 
 Write what "done" means as a command that can fail, in `GOAL.md`:
@@ -312,6 +375,9 @@ the night report, and one `worktree.sh done NIGHT-<date> --merge` lands the nigh
 The default branch never moves on its own.
 
 ### The whole night (v0.15, not yet run with real models)
+
+<details>
+<summary>The three modes: default, on its own, free run</summary>
 
 In v0.14 the night ends when `done_cmd` passes, which can be an hour in. From
 v0.15.0 `nightshift.sh` asks how the night should run:
@@ -332,6 +398,8 @@ an open question, and a card that decides must cite what it found. In the mornin
 `worktree.sh done NIGHT-<date> --merge --upto goal` lands the night up to the
 milestone and leaves the rest for review. Details: `NIGHTSHIFT.md`, "The whole
 night". It has run against the fake agent only, so watch the first night.
+
+</details>
 
 ## Cards from GitHub issues
 
@@ -372,6 +440,9 @@ means no cap; any number above zero is a hard stop.
 
 ## Layout
 
+<details>
+<summary>Show the folders</summary>
+
 ```
 install.sh        installer / upgrader
 template/         the payload — what lands in your repo as .apsolut-agents/
@@ -386,6 +457,8 @@ facts that drifted when hand-written are now derived from git.
 
 Optional pairing: [apsolut-seshat](https://github.com/apsolut/apsolut-seshat) holds the
 project's notes (ideas, plans, decisions); apsolut-agents does the work.
+
+</details>
 
 ## License
 
