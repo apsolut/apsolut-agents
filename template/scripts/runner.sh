@@ -92,6 +92,7 @@ pos_int_or() { case "$1" in ''|*[!0-9]*) echo "$2";; *) if [ "$1" -gt 0 ]; then 
 TIMEOUT_MIN=$(pos_int_or "$(cfg card_timeout_minutes)" 45)
 HELPER_MIN=$(pos_int_or "$(cfg helper_timeout_minutes)" 20)
 MAX_ATTEMPTS=$(num_or "$(cfg max_attempts_per_card)" 2)
+MAX_CRASHES=3   # a card the runner dies on this many times in a row is blocked
 MAX_FAILS=$(num_or "$(cfg max_consecutive_failures_lane)" 3)
 # waiting on a human (v0.13): how long a parked lane waits for a signing key or a
 # CLI login to come back, and how often it looks. 0 minutes = end the lane at once.
@@ -643,6 +644,15 @@ cleanup() {
     # nobody, a claim left on a waiting card is recovered at the next start
     c="$WS/work/$CURRENT_ID.md"
     [ -f "$c" ] && [ "$(fm_get "$c" status)" = "writing" ] && fm_set "$c" status waiting
+    pj="$WS/runs/.pre-$CURRENT_ID"
+    if [ -f "$pj" ]; then
+      # accepted work is not an interrupted attempt; a runner that was stopped (a night
+      # end, Ctrl-C, TERM, a closed terminal) did not crash on this card
+      case "$(fm_get "$c" status 2>/dev/null)" in
+        review|done) rm -f "$pj" ;;
+        *) case "$FINISHED:$crc" in yes:*|*:129|*:130|*:143) echo stopped >> "$pj";; esac ;;
+      esac
+    fi
     rm -rf "$WS/claims/$CURRENT_ID"
     tick "released claim $CURRENT_ID on exit"
   fi
@@ -768,6 +778,8 @@ for c in "$WS"/claims/*/; do
     # the card first, then its claim. A card the dead runner had already marked
     # review or blocked keeps that result.
     [ -f "$WS/work/$id.md" ] && [ "$(fm_get "$WS/work/$id.md" status)" = writing ] && fm_set "$WS/work/$id.md" status waiting
+    # finished work is not an interrupted attempt: nothing may reset it later
+    case "$(fm_get "$WS/work/$id.md" status 2>/dev/null || true)" in review|done) rm -f "$WS/runs/.pre-$id" 2>/dev/null || true;; esac
     rm -rf "$c" 2>/dev/null || true
     tick "recovered stale claim $id (pid ${pid:-none} dead, ${age}m old)"
   fi
@@ -1660,7 +1672,7 @@ deps_digest() { # $1 card → what its after: cards did (latest handoff), for th
   done | head -80
 }
 # the attempt reached an end the runner decided: drop its start marker with the claim
-release() { rm -f "$WS/runs/.pre-$DATE-$ID" 2>/dev/null || true; rm -rf "$WS/claims/$ID"; CURRENT_ID=""; }
+release() { rm -f "$WS/runs/.pre-$ID" 2>/dev/null || true; rm -rf "$WS/claims/$ID"; CURRENT_ID=""; }
 VBLOCKS=0
 
 while :; do
@@ -1765,7 +1777,7 @@ while :; do
 
   BR=$(fm_get "$CARD" branch); WT=$(fm_get "$CARD" worktree)
   if [ -z "$BR" ] || [ "$BR" = "null" ] || [ ! -d "${WT:-/nonexistent}" ]; then
-    rm -f "$WS/runs/.pre-$DATE-$ID" 2>/dev/null || true   # a fresh worktree holds nothing interrupted
+    rm -f "$WS/runs/.pre-$ID" 2>/dev/null || true   # a fresh worktree holds nothing interrupted
     if [ -n "$NIGHT_BR" ]; then
       sh "$WS/scripts/worktree.sh" spawn "$AGENT" "$ID" --base "$NIGHT_BR" >/dev/null
     else
@@ -1787,19 +1799,38 @@ while :; do
   esac
   # A start marker that is still here belongs to an attempt whose runner stopped
   # half-way: its commits and files are still in the worktree. Keep them under a ref
-  # and go back to where that attempt started, so check: is judged on a clean tree
-  # and this attempt is a real one.
-  PJ="$WS/runs/.pre-$DATE-$ID"
+  # and go back to where that attempt started, so check: and the guards judge a clean
+  # tree and this attempt is a real one. The marker is named by the card alone: the
+  # restart may come on another night. "<commit> <crashes so far> <night> <epoch>", then
+  # a line "stopped" when the runner was stopped on purpose and did not die.
+  PJ="$WS/runs/.pre-$ID"; CRASHES=0; CUTOFF=""
   if [ -f "$PJ" ]; then
-    jp=$(cat "$PJ" 2>/dev/null || true)
+    jp=""; jc=0; jd=""; js=0; read -r jp jc jd js < "$PJ" || true
+    case "$jc" in ''|*[!0-9]*) jc=0;; esac
+    case "$js" in ''|*[!0-9]*) js=0;; esac
+    CRASHES=$jc; grep -qx stopped "$PJ" || CRASHES=$(( jc + 1 ))
+    # the call that was cut off cost money too: book it on the night it ran in
+    case "$jd" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9])
+      jo="$WS/runs/$ID-attempt$(( $(cat "$WS/runs/.attempts-$jd-$ID" 2>/dev/null || echo 0) + 1 )).out"
+      je=$(date -r "$jo" +%s 2>/dev/null || echo 0)
+      if [ "$js" -gt 0 ] && [ "$je" -ge "$js" ]; then
+        ( SPENDF="$WS/runs/.spend-$jd"; charge "$jo" $(( (je - js + 59) / 60 )) "$AGENT" )
+      fi ;;
+    esac
+    CUTOFF="The runner stopped in the middle of an earlier attempt at this card. You start from a clean tree."
     if [ -n "$jp" ] && git -C "$WT" cat-file -e "$jp^{commit}" 2>/dev/null; then
       jdirty=$(git -C "$WT" status --porcelain | grep -v '\.apsolut-agents' || true)
       if [ "$(git -C "$WT" rev-parse HEAD)" != "$jp" ] || [ -n "$jdirty" ]; then
-        # keep all of it: commits under a ref, files not yet committed as a patch
-        [ "$(git -C "$WT" rev-parse HEAD)" != "$jp" ] && git -C "$WT" update-ref "refs/apsolut/attempts/$ID-interrupted" HEAD 2>/dev/null || true
+        # keep all of it: commits under a ref, files not yet committed as a patch. Each
+        # interruption gets its own number, so a second one does not replace the first
+        jn=1; while git -C "$WT" rev-parse -q --verify "refs/apsolut/attempts/$ID-interrupted$jn" >/dev/null 2>&1 || [ -e "$WS/runs/$ID-interrupted$jn.diff" ]; do jn=$((jn+1)); done
+        jkept=""
+        if [ "$(git -C "$WT" rev-parse HEAD)" != "$jp" ]; then
+          git -C "$WT" update-ref "refs/apsolut/attempts/$ID-interrupted$jn" HEAD 2>/dev/null && jkept="refs/apsolut/attempts/$ID-interrupted$jn"
+        fi
         if [ -n "$jdirty" ]; then
           git -C "$WT" add -A -- ':!.apsolut-agents' 2>/dev/null || true
-          git -C "$WT" diff --cached --binary HEAD > "$WS/runs/$ID-interrupted.diff" 2>/dev/null || true
+          git -C "$WT" diff --cached --binary HEAD > "$WS/runs/$ID-interrupted$jn.diff" 2>/dev/null && jkept="${jkept:+$jkept, }runs/$ID-interrupted$jn.diff"
         fi
         git -C "$WT" reset --hard -q "$jp" 2>/dev/null || true
         git -C "$WT" clean -fdq -e .apsolut-agents 2>/dev/null || true
@@ -1812,9 +1843,21 @@ while :; do
           rm -rf "$WS/claims/$ID"; CURRENT_ID=""
           continue
         fi
-        tick "reset $ID to where its interrupted attempt started (what it had done is kept: refs/apsolut/attempts/$ID-interrupted, runs/$ID-interrupted.diff)"
+        tick "reset $ID to where its interrupted attempt started (what it had done is kept: ${jkept:-nothing could be saved})"
+        CUTOFF="$CUTOFF What it had done is kept, unchecked and unfinished: ${jkept:-nothing could be saved} (a ref: git diff $jp <ref>; runs/ is in $WS)."
       fi
     fi
+    # A card that takes the runner down with it would do so at every start, and none of
+    # those attempts ever reaches the attempt count
+    if [ "$CRASHES" -ge "$MAX_CRASHES" ]; then
+      fm_set "$CARD" status blocked; fm_set "$CARD" updated "$DATE"; rm -f "$CARDSNAP"
+      printf '\nAttempted: %s starts, night %s\nFailed because: the runner died in the middle of this card %s times in a row\nBlocked by: harness\nWould unblock: find out what stops the runner (a command on this card, memory, sleep or a reboot), then set status: waiting\n' "$CRASHES" "$DATE" "$CRASHES" >> "$CARD"
+      notify "$ID blocked (harness): the runner died on it $CRASHES times in a row"
+      tick "blocked $ID (harness): the runner died in the middle of it $CRASHES times in a row"
+      trail card "blocked $ID" "harness: the runner died in the middle of it $CRASHES times in a row" "work/$ID.md" blocked
+      release; continue
+    fi
+    [ "$CRASHES" -eq 0 ] || CUTOFF="$CUTOFF It did not stop on purpose: if this card needs a command that can take the machine or its parent process down, do not run it that way again."
   fi
   # goal mode: every attempt starts from the current night tip. A retry after a
   # merge conflict, or a card whose dependency landed meanwhile, builds on what is
@@ -1824,7 +1867,7 @@ while :; do
     git -C "$WT" merge --ff-only -q "$NIGHT_BR" >/dev/null 2>&1 || true
   fi
   PRE=$(git -C "$WT" rev-parse HEAD)
-  echo "$PRE" > "$PJ"
+  echo "$PRE $CRASHES $DATE $(date +%s)" > "$PJ.tmp.$$" && mv -f "$PJ.tmp.$$" "$PJ"
 
   # harness-vs-card attribution: green must pass on the PRISTINE worktree before any
   # agent runs. A worktree contains only TRACKED files and green_cmd runs with cwd
@@ -1917,6 +1960,9 @@ while :; do
   if [ -f "$PREVFAIL" ]; then
     pv PREVFAIL "$(printf '\n=== PREVIOUS ATTEMPT FAILED — read this, do NOT repeat the same approach ===\n%s\n' "$(head -150 "$PREVFAIL")")"
   else pv PREVFAIL ""; fi
+  if [ -n "$CUTOFF" ]; then
+    pv CUTOFF "$(printf '\n=== AN EARLIER ATTEMPT WAS CUT OFF ===\n%s\n' "$CUTOFF")"
+  else pv CUTOFF ""; fi
   if [ -n "$ADVICE" ]; then
     pv ADVICE "$(printf '\n=== ADVISOR (%s read that failure; weigh it, you are accountable) ===\n%s\n' "$ADVISOR" "$ADVICE")"
   else pv ADVICE ""; fi

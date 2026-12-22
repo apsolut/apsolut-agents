@@ -101,12 +101,13 @@ the Cursor plugins: every rule a script can check moved out of the prompts.
 | a broken verifier is loud | two `verifier-blocked` in a row raise the Andon |
 | goal mode needs a second opinion | with no verifier, only cards whose `check:` passed integrate; the rest wait as `unverified` |
 | risk picks the judge (v0.12) | a card whose `risk:` holds one of `risk_tags` is judged by `risk_verifier_agent` (else `verifier_agent`); with no verifier it never integrates on its `check:` alone and waits as `risk-unverified`. Read from the card snapshot, so a worker cannot drop its own tag |
-| a block says what blocked it (v0.12) | every blocked card carries `Blocked by: task \| rule \| cli`: the work failed, a runner rule refused it, or the CLI never finished. The night report repeats it |
+| a block says what blocked it (v0.12) | every blocked card carries `Blocked by: task \| rule \| cli \| harness`: the work failed, a runner rule refused it, the CLI never finished, or the runner itself could not go on with it. The night report repeats it |
 | nothing waits at a prompt (v0.13) | the runner and `delegate.sh` export `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never` and `GH_PROMPT_DISABLED=1`: a credential or login prompt fails at once instead of sitting until the card's time cap |
 | a human problem parks the lane (v0.13) | a locked signing key or a CLI that lost its login cannot be fixed by a retry. The runner checks signing before every card and probes the CLI after a failed call. The card goes back to `waiting` with its attempt returned, and the lane waits up to `human_wait_minutes` (looking every `park_poll_seconds`), then ends with exit 7. It does not count toward the breaker, and a signed-out verifier no longer raises the Andon |
 | a stop is a stop (v0.13.2) | Ctrl-C or `kill` ends the runner with exit 130 or 143, as soon as the command it is waiting for returns. It puts its card back on the board and releases its claim. Before, the runner released the claim and then carried on with the night |
 | a dead lane says so (v0.13.2) | only a normal end writes a report. A runner that stops any other way writes a `DIED` line to `agent-log.md`, sends the notification, and leaves its ending for the report another lane writes. `nightshift.sh` shows it in red and does not present an older report as this night's |
-| a stop in the middle of a merge heals (v0.13.2) | before a merge into the night branch the runner records the tip it started from (`runs/.integrating-<date>`). The next start, or the next lane to merge, rolls a half-done merge back. A refused merge that cannot be rolled back raises the Andon. A card whose attempt was interrupted restarts from where that attempt started; what it had done is kept at `refs/apsolut/attempts/<id>-interrupted` and, for files not yet committed, `runs/<id>-interrupted.diff`. If the worktree cannot be reset, the card is blocked, never started on a tree that is not clean |
+| a stop in the middle of a merge heals (v0.13.2) | before a merge into the night branch the runner records the tip it started from (`runs/.integrating-<date>`). The next start, or the next lane to merge, rolls a half-done merge back. A refused merge that cannot be rolled back raises the Andon. A card whose attempt was interrupted restarts from where that attempt started; what it had done is kept at `refs/apsolut/attempts/<id>-interrupted<n>` and, for files not yet committed, `runs/<id>-interrupted<n>.diff`. That holds on a later night too (v0.17.2). If the worktree cannot be reset, the card is blocked, never started on a tree that is not clean |
+| a card that kills the runner stops (v0.17.2) | the start marker counts the times the runner died in the middle of a card. The third in a row blocks the card (`Blocked by: harness`). A runner you stop yourself does not count, and any attempt that reaches a result starts the count over. The cut-off call is charged to the night it ran in, and the next worker is told what happened and where the unfinished work is |
 | the runner's own git steps end (v0.13.2) | its signed commits and merges run under `git_timeout_seconds` (default 300). A signing program that waits for a human fails the step, and the lane parks |
 | lanes started together share one night (v0.13.2) | the night branch is opened under a lock that every lane takes first. Before, the second of two lanes started in the same moment died on "a branch named ... already exists" |
 | a crash does not reset the night | `runs/.night-current` keeps the night (branch, spend, rounds) across a restart within 18 h |
@@ -356,7 +357,9 @@ Reassigning a blocked card to the other model is a **human** decision, made
 here, with the attempt output in front of you. Read `Blocked by:` first. `task`
 means the work failed: fix or split the card. `rule` means a runner rule refused a
 change that may be fine: decide whether the rule or the card is wrong. `cli` means
-the agent never finished: nothing was learned about the card, so rerun it.
+the agent never finished: nothing was learned about the card, so rerun it. `harness`
+means the runner died on it again and again, or could not clean its worktree: the card
+says which.
 
 A night that ended with exit 7 ("waiting on a human") blocked nothing. Fix what the
 report names (unlock the signing key, sign the CLI in again) and start the runner

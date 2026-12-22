@@ -322,7 +322,7 @@ check "the half-done merge is on record" '[ -s "$W/runs/.integrating-$(D)" ]'
 run
 check "the next start rolls the night branch back and lands the card" '[ "$RC" -eq 0 ] && grep -q "rolled the night branch back" "$W/agent-log.md" && grep -q "^integrated: $(NB)" "$W/work/T-01.md"'
 check "the card restarted clean, and landed with one merge" 'grep -q "reset T-01 to where its interrupted attempt started" "$W/agent-log.md" && [ "$(git -C "$R" rev-list --merges --count "main..$(NB)")" -eq 1 ]'
-check "the report is written and nothing is left behind" 'grep -q "reason: goal met" "$W/runs/night-$(D).md" && [ ! -f "$W/runs/.integrating-$(D)" ] && [ ! -f "$W/runs/.pre-$(D)-T-01" ]'
+check "the report is written and nothing is left behind" 'grep -q "reason: goal met" "$W/runs/night-$(D).md" && [ ! -f "$W/runs/.integrating-$(D)" ] && [ -z "$(ls "$W"/runs/.pre-* 2>/dev/null)" ]'
 # a journal that outlived an accepted merge (its file could not be deleted) must not
 # undo that merge: the card carries the mark
 echo "$(NB) $MAIN0 T-01" > "$W/runs/.integrating-$(D)"
@@ -490,4 +490,41 @@ done
 check "no script takes a lock with a bare mkdir" '! grep -nE "(until|if !|^ *) *mkdir \"" "$ROOT"/template/scripts/*.sh'
 fi
 
-suite_end goal-loop 146
+if want G38; then
+echo "[G38] a card that kills the runner: kept, counted, and blocked the third time"
+crashing() { # a plain board whose worker leaves work behind and takes the runner down
+  setup "" '' "protect: run-tests.sh"
+  sed -i "s|^cmd_fake: .*|cmd_fake: FAKE_CRASH=$T/crash sh $FAKE|; s|^stale_claim_minutes:.*|stale_claim_minutes: 0|; s|^verifier_agent:.*|verifier_agent:|; s|^review_agent:.*|review_agent:|" "$W/HEARTBEAT.md"
+  git -C "$R" commit -qam crashing
+  echo "$W/claims/.lane-fake/pid" > "$T/crash"
+  card T-01 "make: a.txt"
+}
+yesterday() { # what the runner wrote today becomes last night's
+  Y=$(date -d "@$(( $(date +%s) - 90000 ))" +%Y-%m-%d)
+  for f in "$W"/runs/.*"$(D)"*; do [ -e "$f" ] && mv "$f" "$W/runs/$(basename "$f" | sed "s/$(D)/$Y/")"; done
+  sed -i "1s/$(D)/$Y/" "$W/runs/.pre-T-01"
+  echo "$Y $(( $(date +%s) - 90000 ))" > "$W/runs/.night-current"
+}
+crashing
+run
+check "the runner is gone, the marker stays" '[ "$RC" -ne 0 ] && [ -s "$W/runs/.pre-T-01" ]'
+run
+check "the second start charges the first call and tells the worker" '[ "$(cat "$W/runs/.spend-$(D)")" = 0.15 ] && grep -q "AN EARLIER ATTEMPT WAS CUT OFF" "$W/runs/T-01-attempt1.prompt" && grep -q "refs/apsolut/attempts/T-01-interrupted1" "$W/runs/T-01-attempt1.prompt"'
+run; run
+check "the third crash blocks the card, and the night ends in order" '[ "$RC" -eq 0 ] && grep -q "^status: blocked" "$W/work/T-01.md" && grep -q "^Blocked by: harness" "$W/work/T-01.md" && [ "$(cat "$T/crash.n")" = 3 ]'
+check "the report says so" 'grep -q "T-01 blocked (by: harness)" "$W/runs/night-$(D).md"'
+check "the work of every crash is kept" 'for k in 1 2 3; do [ "$(git -C "$R" log -1 --format=%s "refs/apsolut/attempts/T-01-interrupted$k")" = "crash $k" ] && grep -q "loose $k" "$W/runs/T-01-interrupted$k.diff" || exit 1; done'
+rm -f "$T/crash"; sed -i 's/^status: blocked/status: waiting/' "$W/work/T-01.md"
+run
+check "set to waiting by a human, it runs and nothing of the crashes is in it" '[ "$RC" -eq 0 ] && grep -q "^status: review" "$W/work/T-01.md" && [ -z "$(git -C "$R" log --format=%s main..agent/fake/T-01 | grep crash)" ] && [ ! -e "$W/runs/.pre-T-01" ]'
+crashing; : > "$T/crash.cheat"
+run; yesterday; rm -f "$T/crash"
+run
+check "a restart on another night does not build on what the dead attempt left" '[ "$RC" -eq 0 ] && grep -q "^status: review" "$W/work/T-01.md" && [ "$(git -C "$R" diff --name-only main agent/fake/T-01 | tr "\n" " ")" = "a.txt t_a.txt.sh " ]'
+check "the dead call is on the night it ran in" '[ "$(cat "$W/runs/.spend-$Y")" = 0.15 ] && [ -s "$W/runs/.spend-$(D)" ]'
+crashing; : > "$T/crash.term"
+run; run; run; run
+check "a runner that is stopped four times has crashed zero times" '[ "$(cat "$T/crash.n")" = 4 ] && grep -q "^status: waiting" "$W/work/T-01.md" && [ "$(awk "NR==1{print \$2}" "$W/runs/.pre-T-01")" = 0 ]'
+fi
+
+suite_end goal-loop 155

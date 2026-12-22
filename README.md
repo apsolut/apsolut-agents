@@ -220,7 +220,8 @@ Every rule a script can check lives in `runner.sh`, not in a prompt:
   night resumes when it comes back.
 - **A stopped or crashed lane says so, and the night heals.** Ctrl-C ends the runner.
   A lane that dies writes `DIED` to the log. The next start rolls back a half-done
-  merge and restarts the interrupted card from a clean tree.
+  merge and restarts the interrupted card from a clean tree. A card that kills the
+  runner three times in a row is blocked.
 - **Agents cannot edit their own rules.** A change to the config, the prompts or the
   scripts during a run stops the night (the tamper canary). Any agent can stop the
   line (`andon.sh raise`); only you restart it.

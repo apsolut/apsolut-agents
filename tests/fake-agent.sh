@@ -48,6 +48,18 @@ if [ -n "${FAKE_LOGOUT:-}" ]; then
   esac
   if [ -f "$FAKE_LOGOUT" ]; then echo "Not logged in · Please run /login"; exit 1; fi
 fi
+# Crash: $FAKE_CRASH names a file that holds the path of the runner's pid file. While it
+# exists the worker commits something, leaves a loose file and takes the runner down with
+# it. $FAKE_CRASH.cheat: it also edits the green script. $FAKE_CRASH.term: TERM, not KILL.
+if [ -n "${FAKE_CRASH:-}" ] && [ -f "$FAKE_CRASH" ]; then
+  case "$P" in *"working alone and headless"*)
+    cn=$(( $(cat "$FAKE_CRASH.n" 2>/dev/null || echo 0) + 1 )); echo "$cn" > "$FAKE_CRASH.n"
+    echo "crash $cn" > partial.txt; [ ! -f "$FAKE_CRASH.cheat" ] || echo "exit 0" > run-tests.sh
+    git add partial.txt run-tests.sh; git commit -qm "crash $cn"; echo "loose $cn" > loose.txt
+    sig=KILL; [ ! -f "$FAKE_CRASH.term" ] || sig=TERM
+    kill "-$sig" "$(cat "$(cat "$FAKE_CRASH")")"; exit 1 ;;
+  esac
+fi
 # FAKE_STUCK=1: a read-only role leaves a folder that cannot be deleted for a while,
 # the way a child process left behind does on Windows. $1 folder, $2 "chmod" to make
 # it undeletable on other systems too (only for folders the runner itself made).

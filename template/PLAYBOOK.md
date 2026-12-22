@@ -51,7 +51,7 @@ business, not the card's.
 
 Decisions carry `Status:` and get updated in the implementing session. Blocked night
 cards get a fixed-shape note in their runs/ output — four lines, blameless:
-`Attempted:` / `Failed because:` / `Blocked by:` (`task`, `rule` or `cli`) /
+`Attempted:` / `Failed because:` / `Blocked by:` (`task`, `rule`, `cli` or `harness`) /
 `Would unblock:`. Fixed shape so scripts can
 aggregate it later; blameless so it gets written at all.
 

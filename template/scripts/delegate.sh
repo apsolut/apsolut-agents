@@ -295,6 +295,13 @@ run|--detached-child)
        fm_set "$CARD" status blocked; exit 1;;
   esac
   PRE=$(git -C "$WT" rev-parse HEAD)
+  # A night attempt that was cut off left its start marker. This round builds on the
+  # worktree as it is, so a later night must not reset it to that start.
+  PJ="$WS/runs/.pre-$ID"
+  if [ -f "$PJ" ]; then
+    echo "note: a night attempt at $ID was cut off, and what it left is still in the worktree: git -C '$WT' diff $(awk 'NR==1{print $1}' "$PJ")" >&2
+    rm -f "$PJ" 2>/dev/null || true
+  fi
 
   CB=$(num_or "${CBUDGET:-}" "$(num_or "$(fm_get "$CARD" budget | tr -dc '0-9')" "$TIMEOUT_MIN")")
   OUT="$WS/runs/$ID-delegate$ROUND.out"
