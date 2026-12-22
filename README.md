@@ -132,7 +132,7 @@ lane's progress in colour and a summary at the end.
 This is a night with a goal (`done_cmd:`) and a verifier. Both are off until you set them.
 
 <details>
-<summary>Show the full diagram</summary>
+<summary>$\color{red}{\textsf{Show the full diagram}}$</summary>
 
 ```mermaid
 flowchart TD
