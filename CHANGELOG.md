@@ -3,6 +3,17 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## Unreleased
+
+### Added
+- **macOS.** The scripts need one thing a Mac does not ship: `brew install coreutils`, for
+  `timeout`. A night keeps the Mac awake (`caffeinate`) as long as the runner lives; a closed
+  lid still puts a MacBook to sleep. CI runs every suite on macOS with Apple's own tools.
+
+### Fixed
+- **A worktree path with a space in it broke the worktree table in `STATUS.md`.**
+- **A `\n` or `\t` in the goal text broke the night card,** for example `C:\new`.
+
 ## v0.19.1 — 2026-12-22
 
 Bugs found by a review with Gemini Carbon, each reproduced before it was fixed.

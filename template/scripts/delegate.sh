@@ -49,7 +49,7 @@ fm_get() { awk -v k="$2" 'NR==1&&$0~/^---\r?$/{f=1;next} f&&$0~/^---\r?$/{exit}
 # yes when the card has a "## Goal" that is empty or still the template's own words
 goal_blank() { awk '/^## /{g=($0 ~ /^## Goal[ \t\r]*$/); if(g) h=1; next}
   g{sub(/\r$/,""); if ($0 ~ /[^ \t]/ && $0 !~ /^<what "done" means/) t=1} END{exit !(h && !t)}' "$1"; }
-fm_set() { awk -v k="$2" -v v="$3" 'NR==1&&$0~/^---\r?$/{f=1;print;next}
+fm_set() { FM_V="$3" awk -v k="$2" 'BEGIN{v=ENVIRON["FM_V"]} NR==1&&$0~/^---\r?$/{f=1;print;next}
   f&&$0~/^---\r?$/{if(!done)print k": "v;f=0;print;next}
   f&&index($0,k":")==1{print k": "v;done=1;next}{print}' \
   "$1" > "$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"; }
@@ -239,7 +239,7 @@ run|--detached-child)
   # The sh that ships inside some CLIs has no nohup and no GNU timeout: --detach then
   # says "detached" and nothing runs. Only run needs them, so status, tail and stop
   # keep working in any shell.
-  USE_GIT_SH="on Windows use the sh of Git for Windows, usually C:/Program Files/Git/bin/sh.exe; on macOS install coreutils"
+  USE_GIT_SH="on Windows use the sh of Git for Windows, usually C:/Program Files/Git/bin/sh.exe; on macOS: brew install coreutils"
   timeout -k 1 5 sh -c : >/dev/null 2>&1 || { echo "error: this shell has no GNU timeout, so a helper could run for ever — $USE_GIT_SH" >&2; exit 1; }
   if [ "$DETACH" = yes ] && ! command -v nohup >/dev/null 2>&1; then
     echo "error: this shell has no nohup, so --detach would start nothing — $USE_GIT_SH" >&2; exit 1

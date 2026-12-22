@@ -211,7 +211,7 @@ rerun, and `rule` is a decision for the human, not for a delegate.
 |---|---|---|
 | Delegate reports success, green fails | It optimized for the claim, not the check | Never trust the delegate's own verdict — `delegate.sh` already ignores it and runs `green_cmd`. Set `green_cmd` in `HEARTBEAT.md`; `unverified` is not `green`. |
 | `empty` verdict | The delegate ended without a commit | Read the output. If the card only asked for an answer, it is there. Otherwise re-dispatch with `--note`. |
-| `no GNU timeout` or `no nohup` | The `sh` that ships inside some CLIs lacks them | Use the `sh` of Git for Windows (`README.md`). |
+| `no GNU timeout` or `no nohup` | The `sh` that ships inside some CLIs lacks them | Windows: use the `sh` of Git for Windows (`README.md`). macOS: `brew install coreutils`. |
 | Round 3+ on the same card | Card is under-specified | Stop. Re-scope or take it yourself. More rounds make it worse. |
 | `THROTTLED` verdict | Provider rate limit / 5xx / quota — not the delegate's fault | Nothing to fix. It did **not** consume a round (the counter is rolled back) and nothing was charged to the ledger. Wait and re-dispatch. |
 | `NO CREDITS` verdict | The helper's account is empty | Waiting does not help. Give the card to another helper, or ask the human to add credits. It did **not** consume a round |

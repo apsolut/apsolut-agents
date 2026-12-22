@@ -18,7 +18,7 @@ unattended through the night, or side by side during the day. Name a second mode
 verifier and it checks every change before it counts. Nothing lands on your default branch until you merge it,
 or the agent you are working with does after reading the diff.
 
-No server, no daemon, no framework. Markdown + git + POSIX sh (Git Bash on Windows).
+No server, no daemon, no framework. Markdown + git + POSIX sh (Git Bash on Windows; a Mac also needs `brew install coreutils`).
 
 ## All you need
 

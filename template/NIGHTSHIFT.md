@@ -340,6 +340,8 @@ or "Decisions the human owns", edits a path under `protect:`, or moves the defau
 - Optional per-night **hard spend cap** (`night_budget_usd`). Off by default: empty or
   0 = no cap, because on a subscription plan nothing is charged per call. If you pay
   per call, set it before the first night. Spend is recorded either way.
+- On a Mac the runner keeps the system awake while it lives (`caffeinate -i`). A closed
+  lid still puts a MacBook to sleep: leave it open, on power.
 - Boot recovery: stale claims (dead pid + old) are released on every start.
 - Kill cleanup: process-tree kill via `timeout -k`, then `index.lock` removal and
   `reset --hard` on failure — a wedged attempt never poisons the next one.

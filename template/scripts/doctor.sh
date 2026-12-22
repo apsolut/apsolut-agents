@@ -53,7 +53,7 @@ for t in git curl awk sed grep mktemp timeout; do
 done
 # runner.sh needs GNU timeout (-k, exit 124); Windows TIMEOUT.EXE first on PATH
 # makes every call fail in milliseconds
-timeout -k 1 5 true >/dev/null 2>&1 || fail "timeout is not GNU coreutils timeout ($(command -v timeout)) — put Git Bash/coreutils first on PATH" 
+timeout -k 1 5 true >/dev/null 2>&1 || fail "timeout is not GNU coreutils timeout ($(command -v timeout)) — put Git Bash/coreutils first on PATH; on macOS: brew install coreutils" 
 
 # --- heartbeat ---------------------------------------------------------------------
 echo "[heartbeat]"

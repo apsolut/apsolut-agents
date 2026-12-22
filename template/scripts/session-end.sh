@@ -34,7 +34,7 @@ TODAY=$(date +%Y-%m-%d)
 LAST=$(grep '^### ' "$LOG" | tail -1 | tr -d '\r' || true)
 OWN=$(printf '%s\n' "$LAST" | awk -v a="$AGENT" -v d="$TODAY" -v t="$TOKEN" \
   '{ if (index(tolower($0) " ", "### " tolower(a) " ") == 1 && index($0, d) && index($0, t)) print "yes" }')
-if [ "$OWN" = yes ] && [ -n "$SUMMARY" ]; then tr -d '\r' < "$LOG" | grep -qxF -e "$SUMMARY" || OWN=no; fi
+if [ "$OWN" = yes ] && [ -n "$SUMMARY" ]; then LC_ALL=C tr -d '\r' < "$LOG" | grep -qxF -e "$SUMMARY" || OWN=no; fi
 case "$OWN" in
   yes)
     echo "token heading present: $LAST" ;;
@@ -42,7 +42,7 @@ case "$OWN" in
     {
       echo
       echo "### $AGENT — $TODAY — $TOKEN"
-      [ -n "$SUMMARY" ] && echo "$SUMMARY"
+      [ -n "$SUMMARY" ] && printf '%s\n' "$SUMMARY"
     } >> "$LOG"
     echo "appended: ### $AGENT — $TODAY — $TOKEN" ;;
 esac

@@ -52,6 +52,10 @@ jobs:
     if: github.event_name != 'pull_request' || github.head_ref != 'edge' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false   # a push should show everything that breaks, not the first of it
+      matrix:
+        suite: [tests/gate.sh, tests/lead.sh, tests/planted-faults.sh, tests/eval-rules.sh, tests/goal-loop.sh, tests/long-night.sh, tests/stress-two-lanes.sh 4]
     steps:
       - uses: actions/checkout@v4
       - name: Apple's own tools, plus timeout
@@ -62,17 +66,4 @@ jobs:
           git config --global user.name ci
           echo "PATH=$RUNNER_TEMP/bin:/usr/bin:/bin:/usr/sbin:/sbin" >> "$GITHUB_ENV"
       - run: sw_vers; sh --version; git --version; command -v sed awk grep timeout
-      - run: sh tests/gate.sh
-      # every suite runs, also after one failed: a push should show all of it
-      - if: ${{ !cancelled() }}
-        run: sh tests/lead.sh
-      - if: ${{ !cancelled() }}
-        run: sh tests/planted-faults.sh
-      - if: ${{ !cancelled() }}
-        run: sh tests/eval-rules.sh
-      - if: ${{ !cancelled() }}
-        run: sh tests/goal-loop.sh
-      - if: ${{ !cancelled() }}
-        run: sh tests/long-night.sh
-      - if: ${{ !cancelled() }}
-        run: sh tests/stress-two-lanes.sh 4
+      - run: sh ${{ matrix.suite }}

@@ -184,6 +184,8 @@ check "both land and are cleaned up" '[ "$A" -eq 0 ] && [ "$LRC" -eq 0 ] && [ ! 
 place "$T/else where/trees"
 lead sh $DEL run stub T-03
 check "a full path with a space in it works" 'grep -q "T-03 round 1: green" "$T/lead.out" && [ -d "$T/else where/trees/proj-wt-stub-T-03" ]'
+lead sh .apsolut-agents/scripts/status.sh
+check "and is one row on the board" 'grep -q "else where/trees/proj-wt-stub-T-03. | .agent/stub/T-03. |" "$W/STATUS.md" && ! grep -q "| .?. | ? |" "$W/STATUS.md"'
 for v in trees . ../proj/trees "../_worktrees # mine"; do
   place "$v"; lead sh $WTS spawn stub T-04
   check "refused, and the card is as it was: $v" '[ "$LRC" -eq 1 ] && grep -q "error: worktree_dir" "$T/lead.out" && [ "$(st T-04)" = waiting ] && [ ! -e "$R/trees" ]'
@@ -373,4 +375,4 @@ check "the ledger holds all six" '[ "$(cat "$W/runs/.spend-$(D)")" = 0.60 ]'
 check "every card is in review" '[ "$(cat "$W"/work/T-0?.md | grep -c "^status: review")" = 6 ]'
 fi
 
-suite_end lead 85
+suite_end lead 86

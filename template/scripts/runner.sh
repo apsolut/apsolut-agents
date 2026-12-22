@@ -80,7 +80,7 @@ cfg() { sed -n "s/^$1:[[:space:]]*//p" "$HB" | head -1 | tr -d '\r'; }
 gcfg() { if [ -f "$GOALF" ]; then sed -n "s/^$1:[[:space:]]*//p" "$GOALF" | head -1 | tr -d '\r'; fi; }
 fm_get() { awk -v k="$2" 'NR==1&&$0~/^---\r?$/{f=1;next} f&&$0~/^---\r?$/{exit}
   f&&index($0,k":")==1{sub("^" k ":[ \t]*","");sub("[ \t]*#.*$","");sub(/\r$/,"");print;exit}' "$1"; }
-fm_set() { awk -v k="$2" -v v="$3" 'NR==1&&$0~/^---\r?$/{f=1;print;next}
+fm_set() { FM_V="$3" awk -v k="$2" 'BEGIN{v=ENVIRON["FM_V"]} NR==1&&$0~/^---\r?$/{f=1;print;next}
   f&&$0~/^---\r?$/{if(!done)print k": "v;f=0;print;next}
   f&&index($0,k":")==1{print k": "v;done=1;next}{print}' \
   "$1" > "$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"; }
@@ -143,7 +143,7 @@ else FORBID='\.skip\(|\.only\(|(^|[^[:alnum:]_])x(it|describe)\(|@ts-ignore|@ts-
 # GNU timeout is load-bearing (-k, exit 124). Windows' TIMEOUT.EXE earlier on PATH
 # would make every call fail in milliseconds and read as red cards.
 timeout -k 1 5 true >/dev/null 2>&1 || {
-  echo "error: 'timeout' is not GNU coreutils timeout ($(command -v timeout)) — fix PATH" >&2; exit 1; }
+  echo "error: 'timeout' is not GNU coreutils timeout ($(command -v timeout)) — fix PATH; on macOS: brew install coreutils" >&2; exit 1; }
 sh "$WS/scripts/worktree.sh" where >/dev/null || exit 1   # a bad worktree_dir would block every card
 case "$GREEN" in ''|*"SET green_cmd"*)
   echo "error: green_cmd in HEARTBEAT.md is unset — define what green means before running nights" >&2; exit 1;;
@@ -652,6 +652,9 @@ if ! take_dir "$LANE"; then
   rm -rf "$LANE"
   take_dir "$LANE" || { echo "error: another runner for '$AGENT' started in the same moment" >&2; exit 1; }
 fi
+
+# a Mac nobody touches goes to sleep, and the night with it. Ends with this process.
+if command -v caffeinate >/dev/null 2>&1; then caffeinate -i -w "$$" >/dev/null 2>&1 < /dev/null & fi
 
 CURRENT_ID=""; FINISHED=no
 cleanup() {
@@ -1471,7 +1474,7 @@ finish() { # $1 reason, $2 exit code
       if [ "$MULTI" = yes ]; then echo "$pl (lane: $a)"; else echo "$pl"; fi
       w=1
     done
-    [ -f "$WS/runs/STUCK-$DATE.md" ] && { echo "- **Planner is stuck:** runs/STUCK-$DATE.md — $(head -c 300 "$WS/runs/STUCK-$DATE.md" | tr '\n' ' ')"; w=1; }
+    [ -f "$WS/runs/STUCK-$DATE.md" ] && { echo "- **Planner is stuck:** runs/STUCK-$DATE.md — $(head -c 300 "$WS/runs/STUCK-$DATE.md" | LC_ALL=C tr '\n' ' ')"; w=1; }
     for f in "$WS"/work/*.md; do is_card "$f" || continue;
       id=$(fm_get "$f" id); st=$(fm_get "$f" status); vf=$(fm_get "$f" verified)
       [ "$st" = blocked ] && [ "$(fm_get "$f" updated)" = "$DATE" ] && {
@@ -1487,7 +1490,7 @@ finish() { # $1 reason, $2 exit code
     done
     [ "$w" -eq 0 ] && echo "(nothing)"
     echo
-    echo "Decision trail: runs/trail-$DATE.tsv (\`column -s\$'\\t' -t runs/trail-$DATE.tsv\`) · handoffs: runs/handoffs/"
+    printf '%s\n' "Decision trail: runs/trail-$DATE.tsv (\`column -s\$'\\t' -t runs/trail-$DATE.tsv\`) · handoffs: runs/handoffs/"
     echo
     echo "Nothing merged into \`$BASEBR\` — \`worktree.sh review\`, then \`done <id> --merge\` for what you accept."
   } > "$REPORT.tmp.$$"
