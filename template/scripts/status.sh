@@ -129,6 +129,8 @@ fi
 [ -z "$WARNINGS" ] && WARNINGS="- _(none)_
 "
 
+LOOSE=$(sh "$WS/scripts/worktree.sh" loose 2>/dev/null) || LOOSE="loose ends: could not look (run scripts/worktree.sh loose)"
+
 # --- render STATUS.md (Tier 2 file — only if it exists) ---------------------------
 if [ -f "$WS/STATUS.md" ]; then
   cat > "$WS/STATUS.md" <<EOF
@@ -161,6 +163,12 @@ $(printf '%s' "$WT_ROWS")
 | Ahead/behind upstream | $SHIP |
 | Dirty files | $DIRTY |
 | Last session token | $LASTTOKEN |
+
+## Loose ends
+
+\`\`\`
+$LOOSE
+\`\`\`
 
 ## Warnings
 
@@ -202,6 +210,7 @@ fi
 echo "status.sh — $NOW"
 echo "  branch: $BRANCH · $SHIP · dirty: $DIRTY"
 echo "  last session: $LASTTOKEN"
+echo "  $(printf '%s\n' "$LOOSE" | head -1 | sed 's/, oldest first.*//')$(case "$LOOSE" in *none*) ;; *) echo " — worktree.sh loose" ;; esac)"
 [ -f "$WS/STATUS.md" ] && echo "  wrote: STATUS.md"
 echo "  wrote: state/PROJECT_STATE.md (facts block)"
 printf '%s' "$WARNINGS" | grep -v '(none)' || true

@@ -114,7 +114,20 @@ dirty-file count, size, and the exact `done` command to run if you accept it.
 `review <id>` also names committed-tree conflicts (`git merge-tree`). A clean
 preview is not `green_cmd`. The preview may write an unreferenced tree object;
 it changes no ref, no index, and no file. The all-sibling list does not run it.
-`session-end.sh` prints this when any secondary worktree is still open.
+
+**Loose ends** (read-only too):
+
+```
+sh .apsolut-agents/scripts/worktree.sh loose
+```
+
+Everything started and not finished, oldest first, each with the command that closes it:
+files not committed, stashes, open worktrees, branches not merged, merged branches that
+can go, commits not pushed, cards that wait for a person, saved attempts. `status.sh`
+writes it into `STATUS.md` and `session-end.sh` prints it. It does not fetch, and a branch
+that was squash-merged still reads as not merged: git cannot see that it landed.
+Deleting is the human's step. `keep_branches:` in `HEARTBEAT.md` names branches it should
+never offer.
 
 **Cleanup** (`--jar`, `--reject`) is a human command. The runner and delegate never call it.
 

@@ -118,6 +118,10 @@ worktree_dir: ../_worktrees
 # Only files git ignores are copied. Every helper can then read them, and what it reads
 # goes to its model provider: use test keys, never production ones.
 worktree_include:
+# `worktree.sh loose` offers a merged branch for deletion. Long-lived ones (main, develop,
+# edge, staging, release/* and the like) are never offered. Name yours here, * allowed:
+#   keep_branches: snapshot/* customer-x
+keep_branches:
 
 ## Delegation caps (scripts/delegate.sh — see DELEGATION.md §4)
 # 1 = a helper cannot hand work on (any higher number means the same). 0 = delegation off

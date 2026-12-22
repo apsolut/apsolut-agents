@@ -95,11 +95,8 @@ fi
 
 # 5. Checklist.
 echo "session-end: token=$TOKEN ✓ · facts regenerated ✓"
-OPEN=$(git -C "$REPO" worktree list --porcelain | grep -c '^worktree ' || true)
-if [ "$OPEN" -gt 1 ]; then
-  echo "note: $((OPEN - 1)) secondary worktree(s) still open — worktree.sh review (read-only)"
-  sh "$WS/scripts/worktree.sh" review || true
-fi
+# each one is merged, rejected or left on purpose before the session counts as finished
+sh "$WS/scripts/worktree.sh" loose || true
 [ "$TOKEN" = HOLD ] && echo "note: HOLD stands — only the human lifts it"
 echo "next task: start a fresh session. State and log carry over; a long session follows its rules less well"
 exit 0

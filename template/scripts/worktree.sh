@@ -7,6 +7,7 @@
 #   --merge --upto lands a night up to a checkpoint (its number), the milestone where the
 #   finish check first passed (goal), or any commit on the branch. The branch and its
 #   worktree are kept: what came after is still there to review (v0.15).
+# worktree.sh loose — every loose end git knows of, oldest first, and what closes it (read-only)
 # worktree.sh list — worktree table
 # worktree.sh include <dir> — copy the worktree_include files into a worktree (spawn does it)
 # worktree.sh where — the folder new worktrees go to (worktree_dir in HEARTBEAT.md)
@@ -18,7 +19,7 @@
 set -eu
 
 usage() {
-  echo "usage: worktree.sh spawn <agent> <task-id> [--base <ref>] | review [task-id] | list | where" >&2
+  echo "usage: worktree.sh spawn <agent> <task-id> [--base <ref>] | review [task-id] | loose | list | where" >&2
   echo "       worktree.sh done <task-id> [--merge [--upto <n|goal|ref>]] [--jar] [--reject <reason>]" >&2
   exit 2
 }
@@ -682,6 +683,108 @@ done)
   printf '\n### worktree.sh — %s\n- %s: %s → %s (%s)%s\n' "$TODAY" "$LOGACT" "$BRANCH" \
     "$(git -C "$REPO" rev-parse --abbrev-ref HEAD)" "$HASH" "$LOGNOTE" >> "$LOG"
   sh "$WS/scripts/status.sh"
+  ;;
+
+loose)
+  # Asked of git each time, so nobody has to keep a list. It changes nothing and does not
+  # fetch: remote branches are as of the last fetch.
+  [ $# -eq 0 ] || usage
+  WT_CMD="sh .apsolut-agents/scripts/worktree.sh"
+  T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT
+  : > "$T/out"; TAB=$(printf '\t')
+  add() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$T/out"; }   # $1 date, $2 what, $3 what closes it
+  cur=$(git -C "$REPO" symbolic-ref -q --short HEAD || true)
+  # the branch work lands on: what the remote calls its default, else main or master
+  base=$(git -C "$REPO" symbolic-ref -q --short refs/remotes/origin/HEAD || true)
+  for b in main master; do
+    [ -n "$base" ] || ! git -C "$REPO" show-ref -q --verify "refs/heads/$b" || base=$b
+  done
+  [ -n "$base" ] || base=HEAD
+  # branches that live on after a merge. keep_branches: in HEARTBEAT.md adds to these
+  keep="main master trunk develop development dev edge next staging stage production prod gh-pages release release/* release-* $(sed -n 's/^keep_branches:[[:space:]]*//p' "$WS/HEARTBEAT.md" 2>/dev/null | head -1 | tr -d '\r' | tr ',' ' ')"
+  kept() { # $1 branch name; set -f: release/* is a pattern here, never a list of files
+    set -f; kr=1
+    for k in $keep; do
+      # shellcheck disable=SC2254
+      case "$1" in $k) kr=0; break ;; esac
+    done
+    set +f; return $kr
+  }
+
+  # 1. files not committed, and stashes
+  n=$(git -C "$REPO" status --porcelain -- "$REPO" ":(exclude,top)$(basename "$WS")" | wc -l | tr -d ' ')
+  [ "$n" -eq 0 ] || add "$TODAY" "$n file(s) not committed in the main checkout" "git status, then commit them or put them back"
+  n=$(git -C "$REPO" stash list | wc -l | tr -d ' ')
+  [ "$n" -eq 0 ] || add "$(git -C "$REPO" stash list --format=%cs | tail -1)" "$n stash(es)" "git stash list, then git stash pop or drop"
+
+  # 2. worktrees
+  git -C "$REPO" worktree list --porcelain | awk '/^worktree /{print substr($0,10)}' | sed 1d > "$T/wt"
+  while IFS= read -r p; do
+    if [ ! -d "$p" ]; then add "$TODAY" "worktree $p is gone from the disk" "git worktree prune"; continue; fi
+    id=$(basename "$p"); w="review"
+    case "$id" in "$NAME-wt-"*) id=${id#"$NAME-wt-"}; id=${id#*-}; w="review $id" ;; esac
+    state="holds nothing that is not on $base or here"
+    n=$(git -C "$p" rev-list --count HEAD --not "$(git -C "$REPO" rev-parse "$base")" "$(git -C "$REPO" rev-parse HEAD)" 2>/dev/null || echo "?")
+    [ "$n" = 0 ] || state="$n commit(s) not merged"
+    d=$(dirty_count "$p"); [ "$d" -eq 0 ] || state="$state, $d file(s) not committed"
+    add "$(git -C "$p" log -1 --format=%cs 2>/dev/null || echo "$TODAY")" "worktree $id: $state" "$WT_CMD $w"
+  done < "$T/wt"
+
+  # 3. branches. Merged = git finds every commit of it on the base or on this branch
+  F='%(committerdate:short)%09%(refname)%09%(worktreepath)'
+  { git -C "$REPO" for-each-ref --merged "$base" --format='%(refname)' refs/heads refs/remotes
+    git -C "$REPO" for-each-ref --merged HEAD --format='%(refname)' refs/heads refs/remotes; } | sort -u > "$T/merged"
+  rejected=0
+  git -C "$REPO" for-each-ref --format="$F" refs/heads refs/remotes | sort > "$T/refs"
+  while IFS="$TAB" read -r date ref at; do
+    case "$ref" in
+      refs/heads/*) name=${ref#refs/heads/}; where=""; del="git branch -d $name" ;;
+      *) r=${ref#refs/remotes/}; name=${r#*/}; where=" on ${r%%/*}"; del="git push ${r%%/*} --delete $name" ;;
+    esac
+    [ "$name" != HEAD ] && [ "$name" != "$cur" ] && [ -z "$at" ] || continue
+    if grep -qxF "$ref" "$T/merged"; then
+      kept "$name" || add "$date" "branch $name$where: merged" "$del"
+      continue
+    fi
+    # the same commits under the same name on the remote: one line, not two
+    if [ -n "$where" ] && [ "$(git -C "$REPO" rev-parse -q --verify "refs/heads/$name" || true)" = "$(git -C "$REPO" rev-parse "$ref")" ]; then continue; fi
+    c="$WS/work/${name##*/}.md"
+    if [ -f "$c" ] && [ "$(fm_get "$c" status)" = abandoned ]; then rejected=$((rejected + 1)); continue; fi
+    n=$(git -C "$REPO" rev-list --count "$ref" --not "$base" HEAD)
+    only=""
+    [ -n "$where" ] || [ "$(git -C "$REPO" rev-list --count "$ref" --not --remotes)" -eq 0 ] || only=", only on this disk"
+    add "$date" "branch $name$where: $n commit(s) not merged$only" "git log $base..${ref#refs/*/}, then merge it or say why not"
+  done < "$T/refs"
+
+  # 4. commits nobody pushed
+  if [ -n "$cur" ] && n=$(git -C "$REPO" rev-list --count '@{upstream}..HEAD' 2>/dev/null) && [ "$n" -gt 0 ]; then
+    add "$(git -C "$REPO" log --format=%cs '@{upstream}..HEAD' | tail -1)" "$n commit(s) on $cur not pushed" "the human pushes, or asks for it"
+  fi
+
+  # 5. cards that wait for a person
+  for s in review need-feedback blocked; do
+    ids=""; old=""
+    for f in "$WS"/work/*.md; do
+      [ -f "$f" ] && [ "$(basename "$f")" != _TEMPLATE.md ] && [ "$(fm_get "$f" status)" = "$s" ] || continue
+      ids="$ids $(basename "$f" .md)"; u=$(fm_get "$f" updated)
+      case "$u" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) old=$(printf '%s\n%s\n' "$old" "$u" | sed '/^$/d' | sort | head -1) ;; esac
+    done
+    [ -z "$ids" ] || add "${old:-$TODAY}" "$(echo "$ids" | wc -w | tr -d ' ') card(s) in $s:$(echo "$ids" | cut -c1-80)" "read them in work/"
+  done
+
+  # 6. what failed and cut-off attempts left behind
+  n=$(git -C "$REPO" for-each-ref refs/apsolut/attempts | wc -l | tr -d ' ')
+  [ "$n" -eq 0 ] || add "$(git -C "$REPO" for-each-ref --sort=committerdate --count=1 --format='%(committerdate:short)' refs/apsolut/attempts)" \
+    "$n saved attempt(s) of cards that failed or were cut off" "git for-each-ref refs/apsolut/attempts, then git update-ref -d <ref> for a card that is done"
+
+  n=$(wc -l < "$T/out" | tr -d ' ')
+  if [ "$n" -eq 0 ]; then echo "loose ends: none"
+  else
+    echo "loose ends: $n, oldest first (compared with $base; remote branches as of the last fetch). Deleting is the human's step"
+    sort "$T/out" | head -40 | awk -F'\t' '{printf "  %s  %s\n              -> %s\n", $1, $2, $3}'
+    [ "$n" -le 40 ] || echo "  ... and $((n - 40)) newer"
+  fi
+  [ "$rejected" -eq 0 ] || echo "  ($rejected branch(es) of rejected cards are kept on purpose)"
   ;;
 
 include)

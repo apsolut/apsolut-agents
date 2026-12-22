@@ -529,4 +529,33 @@ run; run; run; run
 check "a runner that is stopped four times has crashed zero times" '[ "$(cat "$T/crash.n")" = 4 ] && grep -q "^status: waiting" "$W/work/T-01.md" && [ "$(awk "NR==1{print \$2}" "$W/runs/.pre-T-01")" = 0 ]'
 fi
 
-suite_end goal-loop 155
+if want G39; then
+echo "[G39] worktree.sh loose: what was started and not finished"
+setup "" '' "keep_branches: snapshot/*"
+loose() { ( cd "$R" && sh .apsolut-agents/scripts/worktree.sh loose ) > "$T/loose.out" 2>&1; }
+has() { grep -qF -e "$1" "$T/loose.out"; }
+git init -q --bare "$T/remote.git"; git -C "$R" remote add origin "$T/remote.git"
+git -C "$R" push -q -u origin main; git -C "$R" remote set-head origin main
+loose
+check "a clean project has none" '[ "$(cat "$T/loose.out")" = "loose ends: none" ]'
+for b in old-work snapshot/one develop; do git -C "$R" branch "$b"; done
+git -C "$R" push -q origin main:shipped
+git -C "$R" checkout -q -b half; echo x > "$R/half.txt"; git -C "$R" add half.txt; GIT_COMMITTER_DATE="2020-01-02T12:00:00" git -C "$R" commit -qm half; git -C "$R" checkout -q main
+echo y > "$R/loose.txt"
+card T-01 "make: a.txt"
+( cd "$R" && sh .apsolut-agents/scripts/worktree.sh spawn fake T-01 ) >/dev/null 2>&1
+sed -i 's/^status: .*/status: review/' "$W/work/T-01.md"
+git -C "$R" update-ref refs/apsolut/attempts/T-01-1 HEAD
+git -C "$R" for-each-ref > "$T/before"
+loose
+check "a merged branch can go, here and on the remote" 'has "git branch -d old-work" && has "git push origin --delete shipped"'
+check "a long-lived one, one named in keep_branches and the base are never offered" '! has develop && ! has snapshot/one && ! has "-d main" && ! has "--delete main"'
+check "unmerged work is named, not offered for deletion, and comes first" 'has "branch half: 1 commit(s) not merged, only on this disk" && ! has "-d half" && sed -n 2p "$T/loose.out" | grep -q "2020-01-02  branch half"'
+check "files, worktree, card and saved attempt are on it" 'has "1 file(s) not committed" && has "worktree T-01:" && has "1 card(s) in review: T-01" && has "1 saved attempt(s)"'
+check "it changed nothing" 'git -C "$R" for-each-ref | cmp -s - "$T/before"'
+echo z > "$R/z.txt"; git -C "$R" add z.txt; git -C "$R" commit -qm z
+( cd "$R" && sh .apsolut-agents/scripts/session-end.sh fake HOLD "a test" ) > "$T/loose.out" 2>&1
+check "the session end prints it, a commit not pushed included, and the board has it" 'has "1 commit(s) on main not pushed" && grep -q "^loose ends: " "$W/STATUS.md"'
+fi
+
+suite_end goal-loop 162

@@ -222,6 +222,9 @@ Every rule a script can check lives in `runner.sh`, not in a prompt:
   A lane that dies writes `DIED` to the log. The next start rolls back a half-done
   merge and restarts the interrupted card from a clean tree. A card that kills the
   runner three times in a row is blocked.
+- **Nothing started is forgotten.** `worktree.sh loose` lists work not committed, merged,
+  pushed or cleaned up, oldest first, with the command that closes each. Every session
+  ends with it.
 - **Agents cannot edit their own rules.** A change to the config, the prompts or the
   scripts during a run stops the night (the tamper canary). Any agent can stop the
   line (`andon.sh raise`); only you restart it.
