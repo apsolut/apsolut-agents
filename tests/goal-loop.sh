@@ -578,6 +578,8 @@ card T-01 "make: a.txt"
 check "the night card keeps the goal as it was written" '[ "$(cat "$T/rc")" -eq 0 ] && grep -qF -e "a.txt in C:\new and \temp" "$W/work/NIGHT-$(D).md"'
 check "the command in the report has its \\t, not a tab" 'grep -qF -e "-s\$'"'"'\t'"'"'" "$W/reports/$(D).md"'
 check "caffeinate is told to stay as long as the runner" 'grep -q "^-i -w [0-9][0-9]*$" "$T/awake"'
+( cd "$R" && sh .apsolut-agents/scripts/session-end.sh fake HOLD 'left C:\temp\new as it was' ) > /dev/null 2>&1
+check "so does a session-end summary in the log" 'grep -qxF -e "left C:\temp\new as it was" "$W/agent-log.md"'
 fi
 
 if want G39; then
@@ -609,4 +611,4 @@ echo z > "$R/z.txt"; git -C "$R" add z.txt; git -C "$R" commit -qm z
 check "the session end prints it, a commit not pushed included, and the board has it" 'has "1 commit(s) on main not pushed" && grep -q "^loose ends: " "$W/STATUS.md"'
 fi
 
-suite_end goal-loop 170
+suite_end goal-loop 171

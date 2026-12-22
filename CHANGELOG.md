@@ -10,9 +10,12 @@ upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
   `timeout`. A night keeps the Mac awake (`caffeinate`) as long as the runner lives; a closed
   lid still puts a MacBook to sleep. CI runs every suite on macOS with Apple's own tools.
 
+## v0.19.2 — 2026-12-22
+
 ### Fixed
 - **A worktree path with a space in it broke the worktree table in `STATUS.md`.**
-- **A `\n` or `\t` in the goal text broke the night card,** for example `C:\new`.
+- **A `\n` or `\t` in the goal text broke the night card,** for example `C:\new`. On Linux
+  the same happened to a session-end summary and to one command in the night report.
 
 ## v0.19.1 — 2026-12-22
 
