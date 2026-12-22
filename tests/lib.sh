@@ -75,7 +75,7 @@ review_agent: fakev
 verify_level: test
 ${3:-}
 EOF
-  sed -i "s|^goal:.*|goal: $1|; s|^done_cmd:.*|done_cmd: $2|" "$W/GOAL.md"
+  sedi "s|^goal:.*|goal: $1|; s|^done_cmd:.*|done_cmd: $2|" "$W/GOAL.md"
   git -C "$R" add -A && git -C "$R" commit -q -m init
   MAIN0=$(git -C "$R" rev-parse main)
 }
@@ -130,4 +130,4 @@ EOF
 }
 # run something once the lane has parked (gives up after about twenty minutes)
 when_parked() { ( i=0; until grep -q "PARKED" "$W/agent-log.md" 2>/dev/null || [ "$i" -ge 1200 ]; do sleep 1; i=$((i+1)); done; sleep 1; eval "$1" ) & }
-logins() { sed -i "s|^cmd_fake: .*|cmd_fake: FAKE_LOGOUT=$T/signed-out sh $FAKE|; s|^cmd_fakev: .*|cmd_fakev: FAKE_LOGOUT=$T/signed-out sh $FAKE|" "$W/HEARTBEAT.md"; git -C "$R" commit -qam logins; }
+logins() { sedi "s|^cmd_fake: .*|cmd_fake: FAKE_LOGOUT=$T/signed-out sh $FAKE|; s|^cmd_fakev: .*|cmd_fakev: FAKE_LOGOUT=$T/signed-out sh $FAKE|" "$W/HEARTBEAT.md"; git -C "$R" commit -qam logins; }

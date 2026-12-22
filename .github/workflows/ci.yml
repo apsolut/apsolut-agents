@@ -5,7 +5,7 @@ name: ci
 # A change to nothing but these files runs no CI: no test reads them.
 on:
   push:
-    branches: [edge]
+    branches: [edge, osx]
     paths-ignore: [README.md, CHANGELOG.md, FUTURE.md, 'docs/**']
   pull_request:
     paths-ignore: [README.md, CHANGELOG.md, FUTURE.md, 'docs/**']
@@ -44,4 +44,35 @@ jobs:
       - name: the rules eval scores right (scripted agents, no model)
         run: sh tests/eval-rules.sh
       - name: two lanes started together, four rounds
+        run: sh tests/stress-two-lanes.sh 4
+
+  # The same suites with what a Mac ships (BSD tools, bash 3.2 as sh) and one thing more:
+  # `timeout`, from `brew install coreutils`. No /proc there, so the gate is not strict.
+  macos:
+    if: github.event_name != 'pull_request' || github.head_ref != 'edge' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apple's own tools, plus timeout
+        run: |
+          command -v timeout || brew install coreutils
+          mkdir "$RUNNER_TEMP/bin"; ln -s "$(command -v timeout)" "$RUNNER_TEMP/bin/timeout"
+          git config --global user.email ci@example.invalid
+          git config --global user.name ci
+          echo "PATH=$RUNNER_TEMP/bin:/usr/bin:/bin:/usr/sbin:/sbin" >> "$GITHUB_ENV"
+      - run: sw_vers; sh --version; git --version; command -v sed awk grep timeout
+      - run: sh tests/gate.sh
+      # every suite runs, also after one failed: a push should show all of it
+      - if: ${{ !cancelled() }}
+        run: sh tests/lead.sh
+      - if: ${{ !cancelled() }}
+        run: sh tests/planted-faults.sh
+      - if: ${{ !cancelled() }}
+        run: sh tests/eval-rules.sh
+      - if: ${{ !cancelled() }}
+        run: sh tests/goal-loop.sh
+      - if: ${{ !cancelled() }}
+        run: sh tests/long-night.sh
+      - if: ${{ !cancelled() }}
         run: sh tests/stress-two-lanes.sh 4

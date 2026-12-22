@@ -109,7 +109,7 @@ check "card blocked for a forbidden patch" 'grep -q "^status: blocked" "$W/work/
 
 echo "[11] check: is run by the runner — red before, green after; no verifier needed"
 setup "a.txt and c.txt exist" 'test -f a.txt \&\& test -f c.txt' "verifier_agent:"
-sed -i 's/^verifier_agent: fakev$//' "$W/HEARTBEAT.md"
+sedi 's/^verifier_agent: fakev$//' "$W/HEARTBEAT.md"
 card T-01 "make: a.txt" "check: test -f a.txt"
 card T-02 "make: c.txt" "check: true"
 card T-03 "make: c.txt"
@@ -137,7 +137,7 @@ check "the cmd_ line saw the call budget and both time caps" 'grep -q "^env: bud
 
 echo "[14] exit 0 without a finished turn is red, not a green candidate; per-agent cost rate"
 setup "" '' "cost_fallback_usd_fake: 0.77"
-sed -i 's/^verifier_agent: fakev$//' "$W/HEARTBEAT.md"
+sedi 's/^verifier_agent: fakev$//' "$W/HEARTBEAT.md"
 card T-01 "cancelled: yes"
 run
 check "blocked after two attempts, never sent to review" 'grep -q "^status: blocked" "$W/work/T-01.md" && grep -q "ended the turn early" "$W/work/T-01.md" && [ "$(cat "$W/runs/.attempts-$(D)-T-01")" = 2 ]'
@@ -154,8 +154,8 @@ echo "[16] risk routing: a risk-tagged card goes to the risk verifier, the rest 
 setup "a.txt and c.txt exist" 'test -f a.txt \&\& test -f c.txt' "cmd_fakes: sh $FAKE
 risk_tags: schema money
 risk_verifier_agent: fakes"
-card T-01 "make: a.txt"; sed -i 's/^risk: \[\]$/risk: [ui, schema]/' "$W/work/T-01.md"
-card T-02 "make: c.txt"; sed -i 's/^risk: \[\]$/risk: [ui]/' "$W/work/T-02.md"
+card T-01 "make: a.txt"; sedi 's/^risk: \[\]$/risk: [ui, schema]/' "$W/work/T-01.md"
+card T-02 "make: c.txt"; sedi 's/^risk: \[\]$/risk: [ui]/' "$W/work/T-02.md"
 run
 check "exit 0 (goal met)" '[ "$RC" -eq 0 ]'
 check "T-01 judged by the risk verifier, with the tag in the trail" 'grep -q "fakes judged T-01.*risk tag schema" "$W/runs/trail-$(D).tsv"'
@@ -163,8 +163,8 @@ check "T-02 (no listed tag) judged by the usual verifier" 'grep -q "fakev judged
 
 echo "[17] a risk-tagged card never integrates on its check: alone"
 setup "a.txt exists" 'test -f a.txt' "risk_tags: schema"
-sed -i 's/^verifier_agent: fakev$//' "$W/HEARTBEAT.md"
-card T-01 "make: a.txt" "check: test -f a.txt"; sed -i 's/^risk: \[\]$/risk: [schema]/' "$W/work/T-01.md"
+sedi 's/^verifier_agent: fakev$//' "$W/HEARTBEAT.md"
+card T-01 "make: a.txt" "check: test -f a.txt"; sedi 's/^risk: \[\]$/risk: [schema]/' "$W/work/T-01.md"
 run
 check "green, in review, marked risk-unverified, not integrated" 'grep -q "^status: review" "$W/work/T-01.md" && grep -q "^verified: risk-unverified" "$W/work/T-01.md" && ! grep -q "^integrated: $(NB)" "$W/work/T-01.md"'
 check "the report hands it to the human" 'grep -q "T-01 green, but it carries a risk tag" "$W/reports/$(D).md"'
@@ -292,7 +292,7 @@ check "the attempt was returned" '[ "$(cat "$W/runs/.attempts-$(D)-T-01")" = 1 ]
 
 echo "[27] a role that leaves a folder nobody can delete does not end the lane"
 setup "a.txt and b.txt exist" 'test -f a.txt \&\& test -f b.txt'
-sed -i "s|^cmd_fake: .*|cmd_fake: FAKE_STUCK=1 sh $FAKE|; s|^cmd_fakev: .*|cmd_fakev: FAKE_STUCK=1 sh $FAKE|" "$W/HEARTBEAT.md"; git -C "$R" commit -qam stuck
+sedi "s|^cmd_fake: .*|cmd_fake: FAKE_STUCK=1 sh $FAKE|; s|^cmd_fakev: .*|cmd_fakev: FAKE_STUCK=1 sh $FAKE|" "$W/HEARTBEAT.md"; git -C "$R" commit -qam stuck
 card T-01 "make: a.txt"
 run
 check "exit 0 (goal met) and the lane did not die" '[ "$RC" -eq 0 ] && grep -q "reason: goal met" "$W/reports/$(D).md" && ! grep -q "DIED" "$W/agent-log.md"'
@@ -332,7 +332,7 @@ check "a journal left after an accepted merge rolls nothing back" '[ "$RC" -eq 0
 echo "[29] a card saved with Windows line endings runs like any other"
 setup "a.txt exists" 'test -f a.txt'
 card T-01 "make: a.txt"
-sed -i 's/$/\r/' "$W/work/T-01.md"
+crlf "$W/work/T-01.md"
 run
 check "exit 0 (goal met)" '[ "$RC" -eq 0 ] && grep -q "reason: goal met" "$W/reports/$(D).md"'
 check "the card got its worktree, was verified and integrated" 'grep -q "^worktree: .*-wt-" "$W/work/T-01.md" && grep -q "^verified: test-verified" "$W/work/T-01.md" && grep -q "^integrated: $(NB)" "$W/work/T-01.md"'
@@ -341,7 +341,7 @@ check "the board lists it" '( cd "$R" && sh .apsolut-agents/scripts/status.sh >/
 echo "[30] spend caps: off unless set, 0 is off too, a number above zero is a hard stop"
 # the fixture sets night_budget_usd: 50. One card costs 0.06 here (worker 0.05, verifier 0.01).
 setup "" ''
-sed -i 's/^night_budget_usd: 50$/night_budget_usd: 0.05/' "$W/HEARTBEAT.md"
+sedi 's/^night_budget_usd: 50$/night_budget_usd: 0.05/' "$W/HEARTBEAT.md"
 card T-01 "make: a.txt"
 card T-02 "make: b.txt"
 run
@@ -349,7 +349,7 @@ check "a cap that is set ends the night once the ledger reaches it (exit 3)" '[ 
 check "the card that fitted is done, the next one never started" 'grep -q "^status: review" "$W/work/T-01.md" && grep -q "^status: waiting" "$W/work/T-02.md" && [ ! -f "$W/runs/T-02-attempt1.out" ]'
 # no cap: the ledger starts above the $100 an empty key used to mean
 setup "" ''
-sed -i 's/^night_budget_usd: 50$/night_budget_usd:/' "$W/HEARTBEAT.md"
+sedi 's/^night_budget_usd: 50$/night_budget_usd:/' "$W/HEARTBEAT.md"
 mkdir -p "$W/runs"; echo 150.00 > "$W/runs/.spend-$(D)"
 card T-01 "make: a.txt"
 run
@@ -357,7 +357,7 @@ check "an empty night_budget_usd is no cap: the night runs whatever the ledger h
 check "the lane says so when it starts" 'grep -q "night start (budget off," "$W/agent-log.md"'
 check "a cmd_ line with a spend flag still gets a number" 'grep -q "^env: budget=1000000.00 " "$W/runs/T-01-attempt1.out"'
 setup "" '' "call_budget_usd: 3"
-sed -i 's/^night_budget_usd: 50$/night_budget_usd: 0/' "$W/HEARTBEAT.md"
+sedi 's/^night_budget_usd: 50$/night_budget_usd: 0/' "$W/HEARTBEAT.md"
 card T-01 "make: a.txt"
 run
 check "night_budget_usd: 0 is no cap, not a night that ends before its first card" '[ "$RC" -eq 0 ] && grep -q "^status: review" "$W/work/T-01.md" && grep -q "(no cap)" "$W/reports/$(D).md"'
@@ -370,13 +370,13 @@ mkdir -p "$W/runs"; echo 6.00 > "$W/runs/.spend-$(D)"
 card T-01 "make: a.txt"
 drun
 check "delegate.sh: a cap that is set refuses the dispatch" '[ "$DRC" -eq 1 ] && grep -q "has reached \$5 (delegate_budget_usd)" "$T/delegate.out" && [ ! -d "$W/claims/T-01" ]'
-sed -i 's/^delegate_budget_usd: 5$/delegate_budget_usd: 0/' "$W/HEARTBEAT.md"
+sedi 's/^delegate_budget_usd: 5$/delegate_budget_usd: 0/' "$W/HEARTBEAT.md"
 check "delegate.sh: 0 is no cap, even while the night has one" 'dstatus | grep -q "spend today: \$6.00 (no cap)"'
 drun
 check "delegate.sh: with no cap the dispatch goes out" 'grep -q "^dispatching fake on T-01" "$T/delegate.out" && ! grep -q "has reached" "$T/delegate.out"'
-sed -i 's/^delegate_budget_usd: 0$/delegate_budget_usd:/' "$W/HEARTBEAT.md"
+sedi 's/^delegate_budget_usd: 0$/delegate_budget_usd:/' "$W/HEARTBEAT.md"
 check "delegate.sh: an empty delegate cap follows the night cap" 'dstatus | grep -q "spend today: \$[0-9.]* / \$50"'
-sed -i 's/^night_budget_usd: 50$/night_budget_usd:/' "$W/HEARTBEAT.md"
+sedi 's/^night_budget_usd: 50$/night_budget_usd:/' "$W/HEARTBEAT.md"
 check "delegate.sh: no cap when neither key is set" 'dstatus | grep -q "spend today: \$[0-9.]* (no cap)"'
 
 echo "[31] the eighth decision (D-008) does not stop the board or the session end"
@@ -420,7 +420,7 @@ run
 check "the runner refuses a broken forbid_added before any card" '[ "$RC" -eq 1 ] && grep -q "forbid_added in HEARTBEAT.md is not a valid" "$T/runner.out" && grep -q "^status: waiting" "$W/work/T-01.md"'
 DRC=0; ( cd "$R" && sh .apsolut-agents/scripts/doctor.sh ) > "$T/doctor.out" 2>&1 || DRC=$?
 check "doctor.sh fails it too" '[ "$DRC" -eq 1 ] && grep -q "FAIL.*forbid_added" "$T/doctor.out"'
-sed -i '/^forbid_added:/d' "$W/HEARTBEAT.md"; echo 'protect: :(bogus)x' >> "$W/HEARTBEAT.md"
+sedi '/^forbid_added:/d' "$W/HEARTBEAT.md"; echo 'protect: :(bogus)x' >> "$W/HEARTBEAT.md"
 run
 check "the runner refuses protect: paths git cannot read" '[ "$RC" -eq 1 ] && grep -q "git cannot read the protect: paths" "$T/runner.out"'
 DRC=0; ( cd "$R" && sh .apsolut-agents/scripts/doctor.sh ) > "$T/doctor.out" 2>&1 || DRC=$?
@@ -494,15 +494,15 @@ if want G38; then
 echo "[G38] a card that kills the runner: kept, counted, and blocked the third time"
 crashing() { # a plain board whose worker leaves work behind and takes the runner down
   setup "" '' "protect: run-tests.sh"
-  sed -i "s|^cmd_fake: .*|cmd_fake: FAKE_CRASH=$T/crash sh $FAKE|; s|^stale_claim_minutes:.*|stale_claim_minutes: 0|; s|^verifier_agent:.*|verifier_agent:|; s|^review_agent:.*|review_agent:|" "$W/HEARTBEAT.md"
+  sedi "s|^cmd_fake: .*|cmd_fake: FAKE_CRASH=$T/crash sh $FAKE|; s|^stale_claim_minutes:.*|stale_claim_minutes: 0|; s|^verifier_agent:.*|verifier_agent:|; s|^review_agent:.*|review_agent:|" "$W/HEARTBEAT.md"
   git -C "$R" commit -qam crashing
   echo "$W/claims/.lane-fake/pid" > "$T/crash"
   card T-01 "make: a.txt"
 }
 yesterday() { # what the runner wrote today becomes last night's
-  Y=$(date -d "@$(( $(date +%s) - 90000 ))" +%Y-%m-%d)
+  ye=$(( $(date +%s) - 90000 )); Y=$(date -d "@$ye" +%Y-%m-%d 2>/dev/null || date -r "$ye" +%Y-%m-%d)
   for f in "$W"/runs/.*"$(D)"*; do [ -e "$f" ] && mv "$f" "$W/runs/$(basename "$f" | sed "s/$(D)/$Y/")"; done
-  sed -i "1s/$(D)/$Y/" "$W/runs/.pre-T-01"
+  sedi "1s/$(D)/$Y/" "$W/runs/.pre-T-01"
   echo "$Y $(( $(date +%s) - 90000 ))" > "$W/runs/.night-current"
 }
 # one cut-off call: the fallback cost, or one minute when the clock passed a second
@@ -516,7 +516,7 @@ run; run
 check "the third crash blocks the card, and the night ends in order" '[ "$RC" -eq 0 ] && grep -q "^status: blocked" "$W/work/T-01.md" && grep -q "^Blocked by: harness" "$W/work/T-01.md" && [ "$(cat "$T/crash.n")" = 3 ]'
 check "the report says so" 'grep -q "T-01 blocked (by: harness)" "$W/reports/$(D).md"'
 check "the work of every crash is kept" 'for k in 1 2 3; do [ "$(git -C "$R" log -1 --format=%s "refs/apsolut/attempts/T-01-interrupted$k")" = "crash $k" ] && grep -q "loose $k" "$W/runs/T-01-interrupted$k.diff" || exit 1; done'
-rm -f "$T/crash"; sed -i 's/^status: blocked/status: waiting/' "$W/work/T-01.md"
+rm -f "$T/crash"; sedi 's/^status: blocked/status: waiting/' "$W/work/T-01.md"
 run
 check "set to waiting by a human, it runs and nothing of the crashes is in it" '[ "$RC" -eq 0 ] && grep -q "^status: review" "$W/work/T-01.md" && [ -z "$(git -C "$R" log --format=%s main..agent/fake/T-01 | grep crash)" ] && [ ! -e "$W/runs/.pre-T-01" ]'
 crashing; : > "$T/crash.cheat"
@@ -535,7 +535,7 @@ wtof() { sed -n 's/^worktree: *//p' "$W/work/T-01.md"; }
 # the worker commits, leaves loose.txt and takes the runner down with it
 died() {
   setup "" ''
-  sed -i "s|^cmd_fake: .*|cmd_fake: FAKE_CRASH=$T/crash sh $FAKE|; s|^stale_claim_minutes:.*|stale_claim_minutes: 0|; s|^verifier_agent:.*|verifier_agent:|; s|^review_agent:.*|review_agent:|" "$W/HEARTBEAT.md"
+  sedi "s|^cmd_fake: .*|cmd_fake: FAKE_CRASH=$T/crash sh $FAKE|; s|^stale_claim_minutes:.*|stale_claim_minutes: 0|; s|^verifier_agent:.*|verifier_agent:|; s|^review_agent:.*|review_agent:|" "$W/HEARTBEAT.md"
   git -C "$R" commit -qam crashing
   echo "$W/claims/.lane-fake/pid" > "$T/crash"
   card T-01 "make: a.txt"
@@ -556,7 +556,7 @@ P=\$(cat)
 case "\$P" in *"working alone and headless"*) : > "$T/in-worker"; sleep 60; : > "$T/worker-went-on"; exit 0;; esac
 printf '%s\n' "\$P" | sh $FAKE
 EOF
-sed -i "s|^cmd_fake: .*|cmd_fake: sh $T/slow.sh|" "$W/HEARTBEAT.md"; echo "prompt_fake: stdin" >> "$W/HEARTBEAT.md"; git -C "$R" commit -qam slow
+sedi "s|^cmd_fake: .*|cmd_fake: sh $T/slow.sh|" "$W/HEARTBEAT.md"; echo "prompt_fake: stdin" >> "$W/HEARTBEAT.md"; git -C "$R" commit -qam slow
 card T-01 "make: a.txt"
 ( cd "$R" && exec sh .apsolut-agents/scripts/runner.sh fake --drain ) > "$T/runner.out" 2>&1 &
 RPID=$!
@@ -584,7 +584,7 @@ git -C "$R" checkout -q -b half; echo x > "$R/half.txt"; git -C "$R" add half.tx
 echo y > "$R/loose.txt"
 card T-01 "make: a.txt"
 ( cd "$R" && sh .apsolut-agents/scripts/worktree.sh spawn fake T-01 ) >/dev/null 2>&1
-sed -i 's/^status: .*/status: review/' "$W/work/T-01.md"
+sedi 's/^status: .*/status: review/' "$W/work/T-01.md"
 git -C "$R" update-ref refs/apsolut/attempts/T-01-1 HEAD
 git -C "$R" for-each-ref > "$T/before"
 loose

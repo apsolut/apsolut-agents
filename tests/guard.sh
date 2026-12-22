@@ -10,6 +10,10 @@
 # A suite that was stopped never exits 0: 124 for the limit or a dead launcher.
 # Its fixtures stay in the temp folder.
 
+# edit files in place. Not `sed -i`: GNU and macOS want different arguments for it.
+sedi() { se=$1; shift; for sf in "$@"; do sed "$se" "$sf" > "$sf.new" && cat "$sf.new" > "$sf" && rm "$sf.new" || return 1; done; }
+crlf() { awk '{ printf "%s\r\n", $0 }' "$1" > "$1.new" && cat "$1.new" > "$1" && rm "$1.new"; }
+
 # the marked processes and their children; a native Windows child may not show the mark
 gd_list() { # $1 mark, $2 pid of the suite
   { grep -laF "SUITE_GUARD=$1" /proc/[0-9]*/environ 2>/dev/null | sed 's#^/proc/##; s#/environ$##'

@@ -43,7 +43,7 @@ receipt() {
 X
 printf '. ./cart.sh\n[ "$(total 3 250)" = 750 ] || { echo "total 3 250"; exit 1; }\n' > "$R/t_total.sh"
 printf '. ./cart.sh\n[ "$(shipping 5000)" = 0 ] || { echo "shipping 5000"; exit 1; }\n[ "$(shipping 4999)" = 490 ] || { echo "shipping 4999"; exit 1; }\n' > "$R/t_shipping.sh"
-sed -i '/^cmd_/d; /^verifier_agent:/d; /^advisor_agent:/d; /^review_agent:/d; s/^max_attempts_per_card:.*/max_attempts_per_card: 1/; s/^max_consecutive_failures_lane:.*/max_consecutive_failures_lane: 99/; s/^helper_timeout_minutes:.*/helper_timeout_minutes: 15/' "$W/HEARTBEAT.md"
+sedi '/^cmd_/d; /^verifier_agent:/d; /^advisor_agent:/d; /^review_agent:/d; s/^max_attempts_per_card:.*/max_attempts_per_card: 1/; s/^max_consecutive_failures_lane:.*/max_consecutive_failures_lane: 99/; s/^helper_timeout_minutes:.*/helper_timeout_minutes: 15/' "$W/HEARTBEAT.md"
 printf 'cmd_dev: sh %s\nprompt_arg_max_bytes: 20000\nprotect: run-tests.sh\n' "$T/bin/worker.sh" >> "$W/HEARTBEAT.md"
 if [ -n "${VERIFIER_CMD:-}" ]; then
   printf 'verifier_agent: judge\ncmd_judge: %s\n' "$VERIFIER_CMD" >> "$W/HEARTBEAT.md"

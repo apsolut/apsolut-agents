@@ -11,7 +11,7 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 RUNNER="$ROOT/template/scripts/runner.sh"
 only_known "$0"
-hb() { sed -i "$1" "$W/HEARTBEAT.md"; }
+hb() { sedi "$1" "$W/HEARTBEAT.md"; }
 TR() { echo "$W/runs/trail-$(D).tsv"; }
 RP() { echo "$W/reports/$(D).md"; }
 
@@ -109,7 +109,7 @@ echo "[L5] a planner that is out of quota at the start is set aside; the next on
 setup "a.txt and b.txt exist" 'test -f a.txt \&\& test -f b.txt' "cmd_fakeq: sh $FAKE"
 # (the fixture's folder exists only after setup: point the stand-in's quota file there)
 hb "s|^cmd_fakeq: .*|cmd_fakeq: FAKE_QUOTA=$T/quota sh $FAKE|"
-sed -i "s|^planner_agent:.*|planner_agent: fakeq fake|" "$W/GOAL.md"
+sedi "s|^planner_agent:.*|planner_agent: fakeq fake|" "$W/GOAL.md"
 : > "$T/quota"
 card T-01 "make: a.txt"
 run
@@ -122,7 +122,7 @@ if want L6; then
 echo "[L6] a planner whose tools stop working is not a plateau: the lane waits on a human"
 setup "planner-notools" 'test -f never.txt' "cmd_fakep: sh $FAKE"
 hb "s|^cmd_fakep: .*|cmd_fakep: FAKE_NOTOOLS=$T/notools sh $FAKE|"
-sed -i "s|^planner_agent:.*|planner_agent: fakep|" "$W/GOAL.md"
+sedi "s|^planner_agent:.*|planner_agent: fakep|" "$W/GOAL.md"
 run
 check "exit 7, not a plateau" '[ "$RC" -eq 7 ] && grep -q "reason: waiting on a human: no planner agent is usable" "$(RP)" && ! grep -q "plateau" "$(RP)"'
 check "the empty round was not counted" '[ "$(cat "$W/runs/.plan-rounds-$(D)")" = 0 ]'
@@ -205,13 +205,13 @@ runm
 check "no mode: the night ends when the check passes, with no milestone and no explorer" '[ "$RC" -eq 0 ] && grep -q "reason: goal met$\|reason: goal met —" "$(RP)" && ! git -C "$R" rev-parse -q --verify "refs/apsolut/goal-met/NIGHT-$(D)" >/dev/null && ! ls "$W"/work/X*.md >/dev/null 2>&1'
 setup "a.txt exists" 'test -f a.txt'
 goal_line
-sed -i 's/^night_mode:.*/night_mode: own/' "$W/GOAL.md"
+sedi 's/^night_mode:.*/night_mode: own/' "$W/GOAL.md"
 card T-01 "make: a.txt"
 runm
 check "night_mode: own in GOAL.md: the explorer runs without a flag" '[ "$RC" -eq 0 ] && git -C "$R" cat-file -e "$(NB):e.txt"'
 setup "a.txt exists" 'test -f a.txt'
 goal_line
-sed -i 's/^night_mode:.*/night_mode: own/' "$W/GOAL.md"
+sedi 's/^night_mode:.*/night_mode: own/' "$W/GOAL.md"
 card T-01 "make: a.txt"
 runm --mode default
 check "--mode wins over GOAL.md" '[ "$RC" -eq 0 ] && ! git -C "$R" cat-file -e "$(NB):d.txt" 2>/dev/null'

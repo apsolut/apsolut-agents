@@ -69,7 +69,7 @@ cp <source>/VERSION <your-repo>/.apsolut-agents/VERSION
 **Verify it.** The project's own tests make the same comparison after an install:
 
 ```sh
-diff -r <source>/template <your-repo>/.apsolut-agents --exclude=VERSION
+diff -r -x VERSION <source>/template <your-repo>/.apsolut-agents
 ```
 
 Silence means identical. `VERSION` is the only legitimate exclusion. Two caveats: run

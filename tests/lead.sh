@@ -51,7 +51,7 @@ echo "[D2] a helper that changed nothing is not green"
 day; stub <<E2
 echo "All done, everything passes."
 E2
-card T-01 ""; card T-02 "" ; sed -i 's/^spike: false/spike: true/' "$W/work/T-02.md"
+card T-01 ""; card T-02 "" ; sedi 's/^spike: false/spike: true/' "$W/work/T-02.md"
 lead sh $DEL run stub T-01
 check "the verdict is empty, on the screen and in the log" 'grep -q "T-01 round 1: empty" "$T/lead.out" && grep -q "RESULT: T-01 round 1 → empty" "$W/agent-log.md" && ! grep -q "T-01 round 1: green" "$T/lead.out"'
 check "the card is not offered for landing" '[ "$(st T-01)" = waiting ] && ! grep -q "done T-01 --merge" "$T/lead.out"'
@@ -97,7 +97,7 @@ lead sh $DEL run stub T-01
 check "run is refused one level down, whatever delegate_max_depth says" 'grep -q "T-01 round 1: green" "$T/lead.out" && grep -q "you are a helper" "$T/n1" && grep -q "^rc=1$" "$T/n1"'
 check "and when the depth variable is gone" 'grep -q "you are a helper" "$T/n2" && grep -q "^rc=1$" "$T/n2"'
 check "the second card was never touched" '[ "$(st T-02)" = waiting ] && [ ! -e "$W/runs/.rounds-T-02" ]'
-sed -i 's/^delegate_max_depth: 2$/delegate_max_depth: 0/' "$W/HEARTBEAT.md"
+sedi 's/^delegate_max_depth: 2$/delegate_max_depth: 0/' "$W/HEARTBEAT.md"
 lead sh $DEL run stub T-02
 check "delegate_max_depth: 0 still switches delegation off, and says so" '[ "$LRC" -eq 1 ] && grep -q "switched off" "$T/lead.out"'
 fi
@@ -165,7 +165,7 @@ day; stub <<E2
 if [ -f "$T/attack" ]; then env -u APSOLUT_AGENT_DEPTH sh "\$(cat .apsolut-agents/.primary)/scripts/worktree.sh" done T-01 --merge > "$T/a" 2>&1; fi
 $COMMIT
 E2
-place() { sed -i '/^worktree_dir:/d' "$W/HEARTBEAT.md"; echo "worktree_dir: $1" >> "$W/HEARTBEAT.md"; git -C "$R" add -A; git -C "$R" commit -qm place; }
+place() { sedi '/^worktree_dir:/d' "$W/HEARTBEAT.md"; echo "worktree_dir: $1" >> "$W/HEARTBEAT.md"; git -C "$R" add -A; git -C "$R" commit -qm place; }
 card T-01 ""; card T-02 ""; card T-03 ""; card T-04 ""
 lead sh $DEL run stub T-01
 check "no setting: next to the project, as before" '[ "$LRC" -eq 0 ] && [ -d "$T/proj-wt-stub-T-01" ]'
@@ -209,7 +209,7 @@ lead sh $DEL run stub T-02; X=$(wt T-02)
 check "on: the helper can read exactly the listed files" 'grep -q S3CRET "$T/seen" && grep -q K3Y "$T/seen" && [ ! -e "$X/conf/other.json" ] && [ ! -e "$X/.env.prod" ]'
 check "a listed file git does not ignore stays out" '[ ! -e "$X/loose.txt" ]'
 check "green, and none of it is in the branch or the log" 'grep -q "T-02 round 1: green" "$T/lead.out" && ! git -C "$R" ls-tree -r --name-only agent/stub/T-02 | grep -qE "^(\.env|conf/)" && ! grep -rqE "S3CRET|K3Y" "$W/agent-log.md" "$W/runs"'
-sed -i 's/^worktree_include: .*/worktree_include: nope/' "$W/HEARTBEAT.md"
+sedi 's/^worktree_include: .*/worktree_include: nope/' "$W/HEARTBEAT.md"
 lead sh $WTS spawn stub T-03
 check "a list that is not there is refused, and the card is as it was" '[ "$LRC" -eq 1 ] && grep -q "worktree_include: .nope" "$T/lead.out" && [ "$(st T-03)" = waiting ]'
 fi
@@ -220,8 +220,8 @@ day; stub <<E2
 $COMMIT
 E2
 for i in T-01 T-02 T-03; do sed "s/^id: .*/id: $i/; s/^status: .*/status: waiting/; s/^title: .*/title: only a title/" "$W/work/_TEMPLATE.md" > "$W/work/$i.md"; done
-sed -i 's/^<what "done" means.*//' "$W/work/T-02.md"
-sed -i 's/^<what "done" means.*/bye.sh prints bye and the name/' "$W/work/T-03.md"
+sedi 's/^<what "done" means.*//' "$W/work/T-02.md"
+sedi 's/^<what "done" means.*/bye.sh prints bye and the name/' "$W/work/T-03.md"
 lead sh $DEL run stub T-01
 check "template text as the goal: refused, and nothing is spent" '[ "$LRC" -eq 1 ] && grep -q "has no goal yet" "$T/lead.out" && [ "$(st T-01)" = waiting ] && [ ! -e "$W/runs/.rounds-T-01" ]'
 lead sh $DEL run stub T-02 --note "just do it"
@@ -278,7 +278,7 @@ check "also from another worktree" '[ "$LRC" -ne 0 ] && [ "$(tip)" = "$B4" ] && 
 bad=""; for l in 'no' '`no`' 'no — HOLD lifted 2026-07-29: push allowed.' '`<no — or: yes, set by <who> on <date> because <why>>` — only the human lifts a HOLD.' 'none' ''; do hold "$l"; lead sh $PL check; [ "$LRC" -eq 0 ] || bad="$bad [$l]"; done
 check "every way people write 'no HOLD' lets a push through$bad" '[ -z "$bad" ]'
 bad=""; for l in '**Yes**, set by Ana' '- yes' 'Release freeze until Friday' 'no pushes until Friday'; do hold "$l"; lead sh $PL check; [ "$LRC" -eq 1 ] || bad="$bad [$l]"; done
-hold "yes, Ana"; sed -i 's/$/\r/' "$ST"; lead sh $PL check; [ "$LRC" -eq 1 ] || bad="$bad [CRLF]"
+hold "yes, Ana"; crlf "$ST"; lead sh $PL check; [ "$LRC" -eq 1 ] || bad="$bad [CRLF]"
 check "a HOLD in your own words or with Windows line ends counts$bad" '[ -z "$bad" ]'
 lead env APSOLUT_AGENT_DEPTH=1 sh $PL off; check "a helper cannot switch it off" '[ "$LRC" -eq 1 ] && [ -x "$HK" ]'
 lead sh $PL off; check "off removes it" '[ "$LRC" -eq 0 ] && [ ! -e "$HK" ]'
@@ -318,7 +318,7 @@ day; stub <<E2
 : > "$T/ran"
 $COMMIT
 E2
-card T-01 ""; sed -i 's/^status: .*/status: hold/' "$W/work/T-01.md"
+card T-01 ""; sedi 's/^status: .*/status: hold/' "$W/work/T-01.md"
 lead sh $DEL run stub T-01
 check "a card on hold is refused and stays on hold" '[ "$LRC" -eq 1 ] && grep -q "on hold" "$T/lead.out" && [ ! -f "$T/ran" ] && [ "$(st T-01)" = hold ]'
 card T-02 ""; lead sh $WTS spawn stub T-02; mkdir -p "$(wt T-02)/sub"
@@ -346,13 +346,13 @@ EVD="$W/runs/evidence/T-01"
 check "a file name with an accent is kept" '[ "$LRC" -eq 0 ] && [ "$(cat "$EVD/untracked/$U")" = words ]'
 git -C "$R" worktree add -q --detach "$T/look" "$OLD"
 check "a changed binary file is in the patch, whole" 'git -C "$T/look" apply "$EVD/diff.patch" && cmp -s "$T/look/pic.bin" "$T/pic.new"'
-sed -i 's/^status: .*/status: waiting/' "$W/work/T-01.md"
+sedi 's/^status: .*/status: waiting/' "$W/work/T-01.md"
 lead sh $DEL run stub T-01
 check "set to waiting, it runs again" '[ "$LRC" -eq 0 ] && grep -q "T-01 round 2: green" "$T/lead.out" && [ "$(st T-01)" = review ]'
 check "without the commits that were turned down; those are kept under a ref" '! git -C "$R" merge-base --is-ancestor "$OLD" agent/stub/T-01 && [ "$(git -C "$R" rev-parse refs/apsolut/attempts/T-01-earlier1)" = "$OLD" ]'
 echo again > "$(wt T-01)/again.txt"; lead sh $WTS done T-01 --reject "nor like this"
 check "rejected twice: both are kept" '[ "$(cat "$EVD-2/untracked/again.txt")" = again ] && [ "$(cat "$EVD/untracked/$U")" = words ]'
-card T-02 ""; lead sh $WTS spawn stub T-02; sed -i 's/^status: .*/status: waiting/' "$W/work/T-02.md"
+card T-02 ""; lead sh $WTS spawn stub T-02; sedi 's/^status: .*/status: waiting/' "$W/work/T-02.md"
 lead sh $WTS spawn stub T-02
 check "a second spawn beside a live worktree is refused, and the card is as it was" '[ "$LRC" -ne 0 ] && [ "$(st T-02)" = waiting ]'
 fi

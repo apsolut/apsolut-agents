@@ -55,7 +55,7 @@ s_labels() {
   bad=0; while read -r f; do grep -q "apsolut-agents: tier=" "$f" || { echo "no tier label: $f"; bad=1; }; done < "$TMP/md"
   return $bad
 }
-s_locks() { none '/^template\/(WORKTREES\.md|reference\/)/d' -rnE "locks/" template --include=*.md; }
+s_locks() { none '/^template\/(WORKTREES\.md|reference\/)/d' -rnE --include="*.md" "locks/" template; }
 # this repo's own names and dates do not belong in what others install; a dated field
 # report that explains a rule may stay
 s_leak() { none '/^template\/reference\//d; /(in the field,|field incident|field report|# incident) 2026-/d' -rniE "joyci|D:/sites|scratchpad|T-00[0-9]|2026-" template; }
@@ -64,7 +64,7 @@ s_install() {
   sh install.sh "$T" --dry-run
   sh install.sh "$T" --wire
   # the invariant INSTALL.md documents: install == payload, byte for byte
-  diff -r template "$T/.apsolut-agents" --exclude=VERSION
+  diff -r -x VERSION template "$T/.apsolut-agents"
   # a refresh keeps the user's files (kind=instance) as they are, and renews ours
   cp -r "$T/.apsolut-agents" "$TMP/was"
   for f in $(grep -rl 'kind=instance' template | sed 's|^template/||'); do
@@ -108,7 +108,7 @@ s_wire() {
   must "only CLAUDE.md: kept and appended, AGENTS.md added" 'intact "$TMP/u" "$P/CLAUDE.md" && [ "$(hits "$P/CLAUDE.md")" = 1 ] && [ "$(hits "$P/AGENTS.md")" = 1 ] && grep -qx "no line end" "$P/CLAUDE.md"'
   cp "$P/CLAUDE.md" "$TMP/c"; cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
   must "a second run changes nothing" 'cmp -s "$TMP/c" "$P/CLAUDE.md" && cmp -s "$TMP/a" "$P/AGENTS.md"'
-  sed -i 's/^- Do not push .*/- my own edit/' "$P/AGENTS.md"; grep -qx -e '- my own edit' "$P/AGENTS.md" || { echo "the block has no push rule to edit"; return 1; }; cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
+  sedi 's/^- Do not push .*/- my own edit/' "$P/AGENTS.md"; grep -qx -e '- my own edit' "$P/AGENTS.md" || { echo "the block has no push rule to edit"; return 1; }; cp "$P/AGENTS.md" "$TMP/a"; wire --refresh
   must "an edited block is left alone, and named" 'cmp -s "$TMP/a" "$P/AGENTS.md" && grep -q "AGENTS.md has an older or edited block" "$TMP/w"'
 
   fresh; printf '# mine\n' > "$P/AGENTS.md"; cp "$P/AGENTS.md" "$TMP/u"; wire

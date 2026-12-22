@@ -50,10 +50,10 @@ verify_level: test
 EOF
   if [ $((i % 2)) -eq 1 ]; then
     mode=goal
-    sed -i "s|^goal:.*|goal: a b c d exist|; s|^done_cmd:.*|done_cmd: test -f a.txt \\&\\& test -f b.txt \\&\\& test -f c.txt \\&\\& test -f d.txt|" "$W/GOAL.md"
+    sedi "s|^goal:.*|goal: a b c d exist|; s|^done_cmd:.*|done_cmd: test -f a.txt \\&\\& test -f b.txt \\&\\& test -f c.txt \\&\\& test -f d.txt|" "$W/GOAL.md"
   else
     mode=plain
-    sed -i "s|^goal:.*|goal: |; s|^done_cmd:.*|done_cmd: |" "$W/GOAL.md"
+    sedi "s|^goal:.*|goal: |; s|^done_cmd:.*|done_cmd: |" "$W/GOAL.md"
   fi
   n=0
   for f in a b c d; do
