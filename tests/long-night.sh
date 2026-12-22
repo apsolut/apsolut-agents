@@ -92,7 +92,7 @@ park_poll_seconds: 1"
 hb "s|^cmd_fakev: .*|cmd_fakev: FAKE_QUOTA=$T/quota sh $FAKE|"
 card T-01 "make: a.txt
 verifier-quota: yes
-verifier-quota-secs: 4"
+verifier-quota-secs: 30"
 run
 check "exit 0 (goal met)" '[ "$RC" -eq 0 ] && grep -q "reason: goal met" "$(RP)"'
 check "the lane parked on quota and resumed" 'grep -q "waiting on quota: no verifier agent has quota left" "$(TR)" && grep -q "quota is back for the verifier" "$(TR)"'

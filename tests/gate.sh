@@ -7,6 +7,10 @@
 # run into a failure. Exit 0 green, 1 red.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
+# With core.fsmonitor on in the user's own git config, every fixture repo and worktree
+# starts a watcher that never exits. Hundreds had piled up and slowed every process start.
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false
+export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 FULL=no
 case "${1:-}" in '') ;; --full) FULL=yes ;; *) echo "usage: sh tests/gate.sh [--full]" >&2; exit 2 ;; esac
 TMP=$(mktemp -d); trap 'rm -rf "${TMP:?}"' EXIT

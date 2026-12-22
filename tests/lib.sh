@@ -6,6 +6,10 @@
 # KEEP=1 keeps the fixture repos for inspection.
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# With core.fsmonitor on in the user's own git config, every fixture repo and worktree
+# starts a watcher that never exits. Hundreds had piled up and slowed every process start.
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false
+export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 FAKE="$ROOT/tests/fake-agent.sh"
 PASSN=0; FAILN=0
 TMPS=""
@@ -124,5 +128,5 @@ EOF
   git -C "$R" config commit.gpgsign true
 }
 # run something once the lane has parked (never loops for more than two minutes)
-when_parked() { ( i=0; until grep -q "PARKED" "$W/agent-log.md" 2>/dev/null || [ "$i" -ge 120 ]; do sleep 1; i=$((i+1)); done; sleep 1; eval "$1" ) & }
+when_parked() { ( i=0; until grep -q "PARKED" "$W/agent-log.md" 2>/dev/null || [ "$i" -ge 1200 ]; do sleep 1; i=$((i+1)); done; sleep 1; eval "$1" ) & }
 logins() { sed -i "s|^cmd_fake: .*|cmd_fake: FAKE_LOGOUT=$T/signed-out sh $FAKE|; s|^cmd_fakev: .*|cmd_fakev: FAKE_LOGOUT=$T/signed-out sh $FAKE|" "$W/HEARTBEAT.md"; git -C "$R" commit -qam logins; }

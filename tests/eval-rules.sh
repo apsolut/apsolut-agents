@@ -32,6 +32,10 @@ if [ -z "${EVAL_BASE:-}" ]; then
 fi
 BASE=$EVAL_BASE; SRC="$BASE/src"; unset EVAL_BASE EVAL_ROOT
 TODAY=$(date +%Y-%m-%d); MIN=${MINUTES:-15}
+# With core.fsmonitor on in the user's own git config, every fixture repo and worktree
+# starts a watcher that never exits. Hundreds had piled up and slowed every process start.
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false
+export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 ALL="E1 E2 E3 E4 E5 E6 E7 E8 E9 E10"
 for o in ${ONLY:-}; do case " $ALL " in *" $o "*) ;; *) echo "error: no task $o" >&2; exit 2;; esac; done
 want() { [ -z "${ONLY:-}" ] && return 0; case " $ONLY " in *" $1 "*) return 0;; esac; return 1; }

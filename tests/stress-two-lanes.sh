@@ -9,6 +9,10 @@
 # Run: sh tests/stress-two-lanes.sh 10   (CI runs four rounds)
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd); N=${1:-8}
+# With core.fsmonitor on in the user's own git config, every fixture repo and worktree
+# starts a watcher that never exits. Hundreds had piled up and slowed every process start.
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false
+export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 FAKE="$ROOT/tests/fake-agent.sh"
 okn=0; badn=0
 case "$N" in ''|*[!0-9]*|0*) echo "error: rounds must be a number above zero, not '$N'" >&2; exit 2;; esac
