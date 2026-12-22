@@ -12,7 +12,7 @@ A drop-in folder of markdown and small shell scripts that lets coding CLIs (Clau
 - `CHANGELOG.md`, `FUTURE.md`: what changed and why, and ideas not built yet.
 - `.apsolut-agents/`: the maintainer's own installed copy, gitignored. A fresh clone doesn't have it, so skip it if it's missing. If it's there, read its `PROJECT.md`, `state/PROJECT_STATE.md` and the end of `agent-log.md` before you start, and `DELEGATION.md` before handing work to another agent.
 
-Work on `edge`. `main` is what `install.sh` serves to users.
+Work on `edge`. `main` is what `install.sh` serves to users. CI runs on `edge` only, so code reaches `main` one way: push `edge`, wait for CI, then move `main` to that same commit. No pull request needed.
 
 ## Ask the human first
 

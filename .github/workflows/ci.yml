@@ -1,15 +1,18 @@
 name: ci
 
+# Once per commit: main only moves to a commit that passed on edge, so a push to main and a
+# pull request from edge would test the same thing again. Code never goes straight to main.
 # A change to nothing but these files runs no CI: no test reads them.
 on:
   push:
-    branches: [main, edge]
+    branches: [edge]
     paths-ignore: [README.md, CHANGELOG.md, FUTURE.md, 'docs/**']
   pull_request:
     paths-ignore: [README.md, CHANGELOG.md, FUTURE.md, 'docs/**']
 
 jobs:
   gate:
+    if: github.event_name != 'pull_request' || github.head_ref != 'edge' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,6 +20,7 @@ jobs:
       - run: GATE_STRICT=1 sh tests/gate.sh
 
   planted-faults:
+    if: github.event_name != 'pull_request' || github.head_ref != 'edge' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +28,7 @@ jobs:
         run: sh tests/planted-faults.sh
 
   goal-loop:
+    if: github.event_name != 'pull_request' || github.head_ref != 'edge' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

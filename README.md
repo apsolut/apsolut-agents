@@ -1,6 +1,6 @@
 # apsolut-agents
 
-[![ci](https://github.com/apsolut/apsolut-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/apsolut/apsolut-agents/actions/workflows/ci.yml)
+[![ci](https://github.com/apsolut/apsolut-agents/actions/workflows/ci.yml/badge.svg?branch=edge)](https://github.com/apsolut/apsolut-agents/actions/workflows/ci.yml?query=branch%3Aedge)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Runs with:
