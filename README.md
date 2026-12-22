@@ -8,6 +8,7 @@ Runs with:
 <img src="docs/icons/codex.svg" height="20" alt="Codex icon"> Codex
 <img src="docs/icons/grok.svg" height="20" alt="Grok icon"> Grok
 <img src="docs/icons/antigravity.svg" height="20" alt="Antigravity icon"> Antigravity
+<img src="docs/icons/commandcode.svg" height="20" alt="Command Code icon"> Command Code
 
 **Write task cards in the evening. Review verified branches in the morning.**
 
