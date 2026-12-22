@@ -14,7 +14,9 @@ RED=""; SKIP=""; N=0
 
 # A step is a function: 0 = green, 3 = could not run (it says why), anything else = red.
 step() { # $1 what it checks, $2 function
-  rc=0; ( set -eu; "$2" ) > "$TMP/out" 2>&1 || rc=$?
+  # not "( ... ) || rc=$?": in a || list the shell ignores set -e, and a step would be judged
+  # by its last command only
+  set +e; ( set -eu; "$2" ) > "$TMP/out" 2>&1; rc=$?; set -e
   N=$((N+1))
   case "$rc" in
     0) echo "  ok    $1" ;;
@@ -57,7 +59,14 @@ s_install() {
   sh install.sh "$T" --wire
   # the invariant INSTALL.md documents: install == payload, byte for byte
   diff -r template "$T/.apsolut-agents" --exclude=VERSION
+  # a refresh keeps the user's files (kind=instance) as they are, and renews ours
+  cp -r "$T/.apsolut-agents" "$TMP/was"
+  for f in $(grep -rl 'kind=instance' template | sed 's|^template/||'); do
+    case "$(head -5 "template/$f")" in *kind=instance*) echo mine >> "$TMP/was/$f"; echo mine >> "$T/.apsolut-agents/$f" ;; esac
+  done
+  echo old >> "$T/.apsolut-agents/PLAYBOOK.md"
   sh install.sh "$T" --refresh
+  diff -r "$TMP/was" "$T/.apsolut-agents"
   sh install.sh "$T" --refresh --dry-run
   sh install.sh "$T" --refresh --wire   # marker present — must skip and still exit 0
   test "$(grep -c 'apsolut-agents:begin' "$T/AGENTS.md")" = 1
