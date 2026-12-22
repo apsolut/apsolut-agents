@@ -99,8 +99,11 @@ review_agent:
 # with links. A card that decides must cite a brief: no reference, no decision, and
 # the question waits for you instead. The researcher runs in an empty folder, not in
 # the repo, and workers get its briefs, not the web. It needs a CLI that can browse.
+# On by default as `reader`: Claude on a locked-down line of its own (cmd_reader below),
+# because it reads pages anyone can write. If no name on the list answers, the night
+# still starts, and the decisions it cannot back wait for you.
 # Empty = mode free decides on the model's own judgement (doctor.sh warns).
-research_agent:
+research_agent: reader
 # minimum verifier verdict: live | test | typecheck. A card's `verify:` overrides it,
 # and GOAL.md verify_level overrides it in goal mode.
 verify_level: test
@@ -223,6 +226,12 @@ prompt_claude: stdin
 cmd_claude: claude -p --dangerously-skip-permissions --disallowedTools Agent,Task --max-budget-usd $APSOLUT_CALL_BUDGET_USD --output-format json
 cmd_grok: GROK_CLAUDE_MCPS_ENABLED=0 GROK_CLAUDE_HOOKS_ENABLED=0 GROK_CLAUDE_SKILLS_ENABLED=0 GROK_CLAUDE_RULES_ENABLED=0 GROK_CLAUDE_AGENTS_ENABLED=0 grok --always-approve --no-subagents --output-format json -p
 cmd_agy: agy --dangerously-skip-permissions --output-format json --print-timeout ${APSOLUT_SOFT_TIMEOUT_MIN}m -p
+## reader is the researcher (research_agent above), not a worker lane. --restricted takes
+## away the shell, keeps its file tools inside its own empty folder and refuses the
+## bypass flag; --strict-mcp-config drops your mail, CRM and other connectors. What it
+## may not do is refused at once: it never waits for you. Checked on claude 2.1.354.
+prompt_reader: stdin
+cmd_reader: claude -p --restricted --strict-mcp-config --tools WebSearch,WebFetch,Read,Write --allowedTools WebSearch,WebFetch,Read,Write --max-budget-usd $APSOLUT_CALL_BUDGET_USD --output-format json
 prompt_codex: stdin
 cmd_codex: codex exec --dangerously-bypass-approvals-and-sandbox --disable multi_agent --json -
 

@@ -122,7 +122,8 @@ else
     # the binary is the first word that is not a VAR=value prefix
     case "$(printf '%s\n' "$cl" | tr ' ' '\n' | grep -vE '^[A-Za-z_][A-Za-z0-9_]*=' | head -1)" in
       claude)
-        case "$cl" in *--disallowedTools*|*--disallowed-tools*) ;; *) warn "cmd_$a: no --disallowedTools Agent,Task — claude can spawn its own subagents, outside the card clock and the spend ledger";; esac
+        # a --tools list without Agent or Task leaves no subagents to switch off
+        case "$cl" in *--disallowedTools*|*--disallowed-tools*) ;; *"--tools "*Agent*|*"--tools "*Task*|*"--tools default"*) warn "cmd_$a: --tools lets claude spawn its own subagents — leave out Agent and Task";; *"--tools "*) ;; *) warn "cmd_$a: no --disallowedTools Agent,Task — claude can spawn its own subagents, outside the card clock and the spend ledger";; esac
         # only a workspace with a spend cap needs the per-call flag
         if [ "$CAPS" = on ]; then
           case "$cl" in *--max-budget-usd*) ;; *) warn "cmd_$a: no --max-budget-usd \$APSOLUT_CALL_BUDGET_USD — a spend cap is set, and one card can overshoot it";; esac
@@ -177,6 +178,13 @@ if [ -f "$HB" ]; then
     for a in $(rl "$role"); do
       [ -n "$(cfg "cmd_$a")" ] && ok "$role: $a" || fail "$role: $a has no cmd_$a line — the runner refuses to start"
     done
+  done
+  # The researcher reads pages anyone can write. With a shell or the account's
+  # connectors in the same call, such a page can reach your files and your mail.
+  for a in $(rl research_agent); do
+    cl=$(cfg "cmd_$a"); [ -n "$cl" ] || continue
+    case "$cl" in *--restricted*--strict-mcp-config*|*--strict-mcp-config*--restricted*) ok "research_agent: $a is locked down (no shell, no connectors)" ;;
+      *) warn "research_agent: $a reads open web pages on a line that is not locked down (--restricted --strict-mcp-config) — copy prompt_reader: and cmd_reader: from template/HEARTBEAT.md and set research_agent: reader" ;; esac
   done
   VAL=$(rl verifier_agent); VA=${VAL%% *}
   [ -z "$VA" ] && warn "verifier_agent empty — green_cmd and each card's check: are the only gates; in goal mode a card without check: never integrates"
@@ -239,7 +247,7 @@ else
           [ -f "$WS/prompts/researcher.md" ] || fail "prompts/researcher.md missing — research_agent needs it (run scripts/upgrade.sh)"
           grep -q '^## References' "$GOALF" || note "mode free with a researcher, and GOAL.md has no \"## References\" list — name the products worth learning from, one per line"
         else
-          warn "night mode free without research_agent — product questions are decided from the model's own average. Set research_agent in HEARTBEAT.md so a decision has to cite what real products do"
+          warn "night mode free without research_agent — product questions are decided from the model's own average. Copy research_agent:, prompt_reader: and cmd_reader: from template/HEARTBEAT.md so a decision has to cite what real products do"
         fi
       fi ;;
     *) fail "GOAL.md night_mode: '$NM' is not default, own or free";;

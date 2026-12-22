@@ -394,4 +394,16 @@ check "the empty one is set aside and says why" 'grep "set faker aside until it 
 check "the stand-in filed the brief" 'grep -q "filed brief d-name.md" "$(TR)"'
 fi
 
-suite_end long-night 112
+if want L23; then
+echo "[L23] a researcher that never answers does not stop the night; its decisions wait for the human"
+setup "a.txt exists explorer-decides" 'test -f a.txt' "cmd_faker: exit 1
+research_agent: faker"
+goal_line
+card T-01 "make: a.txt"
+runm --mode free
+check "the night ran and the card landed" '[ "$RC" -eq 0 ] && grep -q "^integrated: $(NB)" "$W/work/T-01.md"'
+check "the log says there is no researcher tonight" 'grep -q "no researcher tonight" "$W/agent-log.md"'
+check "the decision waits for the human" 'grep -q "Question from the night:.*call the file d.txt" "$(RP)" && ! git -C "$R" cat-file -e "$(NB):d.txt" 2>/dev/null'
+fi
+
+suite_end long-night 115

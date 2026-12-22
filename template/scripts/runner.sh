@@ -725,6 +725,13 @@ for pair in "verifier:$VERIFIERS" "risk verifier:$RISK_VERIFIERS" "advisor:$ADVI
   prole=${pair%%:*}; plist=${pair#*:}
   [ -n "$plist" ] || continue
   pick_agent "$plist" >/dev/null && continue
+  # research is material, never a gate on the night: a decision without a brief waits
+  # for the human, and the work that needs none goes on
+  if [ "$prole" = researcher ]; then
+    echo "note: no researcher passed the preflight probe ($(down_why "$plist")) — product decisions wait for you tonight" >&2
+    tick "no researcher tonight: $(down_why "$plist") — product decisions wait for the human"
+    continue
+  fi
   echo "error: no $prole agent passed the preflight probe ($(down_why "$plist")) — refusing to start the lane" >&2
   tick "preflight probe FAILED ($prole): $(down_why "$plist") — lane refused"
   notify "no $prole agent passed the preflight probe — lane refused"

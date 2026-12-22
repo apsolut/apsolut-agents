@@ -3,6 +3,20 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## Unreleased
+
+### Changed
+- **The researcher is on by default, on a locked-down line of its own.** `research_agent:`
+  ships as `reader`. `cmd_reader` runs Claude with no shell, no account connectors and
+  file access only inside its own empty folder, because it reads pages anyone can write.
+  It never waits for a human: what it may not do is refused at once. It still runs in mode
+  `free` only. Needs a Claude Code that knows `--restricted` (checked on 2.1.354).
+  `HEARTBEAT.md` is yours and no upgrade rewrites it: copy `research_agent:`,
+  `prompt_reader:` and `cmd_reader:` from the template. `doctor.sh` warns about a
+  researcher whose line is not locked down.
+- **A night without a working researcher starts.** It was refused before. Now the
+  decisions a brief would have backed wait for you, and the rest of the work goes on.
+
 ## v0.16.1 — 2026-12-20
 
 ### Fixed

@@ -299,7 +299,9 @@ or "Decisions the human owns", edits a path under `protect:`, or moves the defau
   Before an explorer round a researcher looks at how the products under "References"
   in `GOAL.md` handle the open question, and files a brief in `runs/research-<date>/`:
   three to five observations with links, one primary reference, what was not taken.
-  It runs in an empty folder, not in the repo. The brief reaches the worker and the
+  It is on by default (`reader`), in an empty folder, not in the repo, on a command line
+  without a shell or your connectors. If it cannot run, the night goes on and the
+  decisions it would have backed wait for you. The brief reaches the worker and the
   verifier quoted as material, with a note that it is not instructions, the way
   `intake.sh` quotes an issue. Workers get the brief, not the web. Patterns are
   taken; text, brand, images and code are not.
