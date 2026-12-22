@@ -406,4 +406,28 @@ check "the log says there is no researcher tonight" 'grep -q "no researcher toni
 check "the decision waits for the human" 'grep -q "Question from the night:.*call the file d.txt" "$(RP)" && ! git -C "$R" cat-file -e "$(NB):d.txt" 2>/dev/null'
 fi
 
-suite_end long-night 115
+if want L24; then
+echo "[L24] a card that takes lines out of an existing test lands, and the report says so"
+setup "a.txt to d.txt exist" 'test -f a.txt'
+mkdir -p "$R/tests" "$R/src"
+printf 'one\ntwo\n' > "$R/tests/cart.sh"; printf 'one\ntwo\n' > "$R/src/latest.txt"; printf 'one\ntwo\n' > "$R/price.test.js"
+printf "one\nimport {a} from './a.js'\n" > "$R/tests/imports.js"
+git -C "$R" add -A; git -C "$R" commit -q -m tests
+card T-01 "make: a.txt
+cut: tests/cart.sh"
+card T-02 "make: b.txt
+cut: src/latest.txt"
+card T-03 "make: c.txt
+cut: tests/imports.js"
+card T-04 "make: d.txt
+cut: price.test.js"
+run
+check "all four land: it is a warning" '[ "$RC" -eq 0 ] && [ "$(grep -l "^integrated: $(NB)" "$W"/work/T-0[1-4].md | wc -l)" -eq 4 ]'
+check "the report names the card, the file and the lines" 'grep -q "^- T-01 changed or removed lines in existing tests: tests/cart.sh (1 line)" "$(RP)"'
+check "a test beside its code counts too" 'grep -q "^- T-04 .*price.test.js (1 line)" "$(RP)"'
+check "a file that is no test is left out, and so are new tests and import lines" '! grep -qE "^- T-0[23] changed or removed" "$(RP)"'
+check "the diff command in the report works" 'c=$(sed -n "s/^- T-01 .*\`git diff \(.*\)\`.*/\1/p" "$(RP)"); git -C "$R" diff $c | grep -q "^-two"'
+check "the trail has it as a warning" 'grep "T-01 took lines out" "$(TR)" | grep -q warning'
+fi
+
+suite_end long-night 121

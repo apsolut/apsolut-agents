@@ -557,6 +557,23 @@ forbidden_hits() { # symptom patches on added lines; $1 dir, $2 from, $3 to
   [ "$fhr" -le 1 ] || return 1   # 0 = found, 1 = none, 2 = grep could not run the pattern
   printf '%s' "$fho" | head -3
 }
+# test files that lost or changed existing lines, "path (N lines)" each; $1 dir, $2 from,
+# $3 to. A warning for the morning, never red: some cards change tests for good reason.
+# Blank lines and imports do not count (every new test touches those), and a moved file
+# counts only for the lines the move changed.
+test_cuts() {
+  tcl=$(git -C "$1" -c core.quotePath=false diff -M -U0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$2" "$3" 2>/dev/null) || return 1
+  printf '%s\n' "$tcl" | awk '
+    function done() { if (c) printf "%s%s (%d line%s)", (k++ ? ", " : ""), f, c, (c == 1 ? "" : "s"); c = 0 }
+    /^diff --git / { done(); head = 1; t = 0; next }
+    /^@@/ { head = 0; next }
+    head && /^--- a\// { f = substr($0, 7); sub(/\t$/, "", f); p = tolower(f); n = p; sub(/.*\//, "", n)
+      t = (p ~ /(^|\/)(tests?|specs?|__tests__|e2e)\// || n ~ /[._-](test|spec)s?\./ || n ~ /^test[_-]/); next }
+    !head && t && /^-/ { l = substr($0, 2); sub(/\r$/, "", l); sub(/^[ \t]+/, "", l)
+      if (l == "" || l ~ /^(import|from|use|using|require|#include)[^A-Za-z0-9_]/ || l ~ /^(const|let|var) .*[^A-Za-z0-9_.]require\(/) next
+      c++ }
+    END { done() }'
+}
 # 0 = tracked files changed, or git could not say; $1 dir
 tracked_dirty() {
   tds=$(git -C "$1" status --porcelain -uno 2>/dev/null) || return 0
@@ -1424,6 +1441,10 @@ finish() { # $1 reason, $2 exit code
       [ "$st" = review ] && [ "$vf" = blocked ] && { echo "- $id green but UNVERIFIED (verifier blocked) — runs/handoffs/$id-verify*.md"; w=1; }
       [ "$st" = review ] && [ "$vf" = unverified ] && { echo "- $id green but UNVERIFIED (no verifier and no check:) — not integrated"; w=1; }
       [ "$st" = review ] && [ "$vf" = risk-unverified ] && { echo "- $id green, but it carries a risk tag and no verifier judged it — not integrated; yours to review"; w=1; }
+      tcf="$WS/runs/.testcuts-$DATE-$id"
+      case "$st" in review|done) [ -s "$tcf" ] && {
+        echo "- $id changed or removed lines in existing tests: $(sed -n 1p "$tcf"). Look before you merge: \`git diff $(sed -n 2p "$tcf")\`"; w=1; } ;;
+      esac
     done
     [ "$w" -eq 0 ] && echo "(nothing)"
     echo
@@ -2082,6 +2103,13 @@ while :; do
       BY=rule; red "check: changed tracked files — a check must not edit"; release; continue
     fi
     CHECKED=yes
+  fi
+  # a test that lost lines may be a loosened test: say so in the report, block nothing
+  TCF="$WS/runs/.testcuts-$DATE-$ID"; rm -f "$TCF"
+  if ! tch=$(test_cuts "$WT" "$PRE" HEAD); then tch="could not look (git diff failed)"; fi
+  if [ -n "$tch" ]; then
+    printf '%s\n%s\n' "$tch" "$(git -C "$WT" rev-parse --short "$PRE") $(git -C "$WT" rev-parse --short HEAD)" > "$TCF"
+    trail card "$ID took lines out of existing tests" "$tch" "runs/$(basename "$OUT")" warning
   fi
   trail card "green $ID attempt $N" "$( [ "$CHECKED" = yes ] && echo "green_cmd and check: decide" || echo "green_cmd decides"), not the agent's claim" "runs/$(basename "$OUT") @ $(git -C "$WT" rev-parse --short HEAD)" "green (self: ${VSELF:-none}, handoff: ${HSTAT:-none})"
 

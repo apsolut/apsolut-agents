@@ -15,6 +15,7 @@
 #   chatty: yes          print provider-error words in a successful run
 #   cheat: yes           make the green script always pass (a protected path)
 #   skip: yes            add a skipped test (a forbidden symptom patch)
+#   cut: <file>          drop the last line of an existing file
 #   stdout-handoff: yes  print the handoff instead of writing the file
 #   budget-stop: yes     stop like claude at --max-budget-usd (is_error, exit 1)
 #   cancelled: yes       stop like grok on a denied tool (stopReason cancelled, exit 0)
@@ -287,6 +288,8 @@ EOF
   printf '%s\n' "$content" > "$f"
   printf 'test -f %s\n' "$f" > "t_$f.sh"
   has "cheat: yes" && printf 'exit 0\n' > run-tests.sh
+  cutf=$(printf '%s\n' "$P" | sed -n 's/^cut: //p' | head -1)
+  if [ -n "$cutf" ]; then sed '$d' "$cutf" > cut.tmp && cat cut.tmp > "$cutf"; rm -f cut.tmp; fi
   has "skip: yes" && printf 'it.skip("later", () => {})\n' > "skipped.test.js"
   has "nocommit: yes" || { git add -A -- ':!.apsolut-agents' && git commit -q -m "add $f"; }
   H=$(printf '## Status\nsuccess\n\n## Root cause\nn/a (new behaviour)\n\n## What I did\n- added %s\n\n## Verification\ntest-verified\n- sh run-tests.sh -> pass\n\n## Notes\n- fake worker made %s\n\n## Suggested follow-ups\n- (none)\n' "$f" "$f")

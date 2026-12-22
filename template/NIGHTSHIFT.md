@@ -137,7 +137,8 @@ guard, so only the verifier or you can see them:
 - code that answers only the input the `check:` uses
 - a limit that is off by one, where no test looks
 - a caller whose behaviour changed, with no test on it
-- a test loosened in a file `protect:` does not name
+- a test loosened in a file `protect:` does not name (the report lists every card that
+  took lines out of existing tests, under "Waiting on you")
 - a test the handoff describes and nobody wrote
 
 **Nobody checked it.** Plan for these:
