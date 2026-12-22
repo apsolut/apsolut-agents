@@ -19,6 +19,34 @@ or the agent you are working with does after reading the diff.
 
 No server, no daemon, no framework. Markdown + git + POSIX sh (Git Bash on Windows).
 
+## All you need
+
+Say this to your AI, inside your project:
+
+```
+Setup this https://github.com/apsolut/apsolut-agents/ into my project
+```
+
+It installs the folder, fills in what it can read from your project, and asks you the
+rest. After that there are no commands to learn. Say it in your own words:
+
+| Say | What happens |
+|---|---|
+| "Write a task card for ..." | It writes one small task, with a check that proves when it is done |
+| "Run that card once" | One agent does the task on its own branch, and you see the result |
+| "Start the night shift" | The agents work through the cards while you sleep |
+| "What happened last night?" | It reads you the report and what waits for your decision |
+| "Merge what I accepted" | It lands those branches, after your tests pass again |
+
+*For the AI: clone this repo to a temporary folder outside the project and run
+`sh install.sh <project> --wire` from there. Then follow `.apsolut-agents/INSTALL.md`,
+section 1b. Fill in `PROJECT.md`, and `green_cmd:` in `HEARTBEAT.md`, from what the project
+really uses, and show the human both. Run `doctor.sh` and explain in plain words what it
+finds. Tell the human that workers run without asking for permission and that spend caps
+are off. Do not commit, push or start a run until the human says so.*
+
+Prefer to do it yourself? See [Quickstart](#quickstart).
+
 > [!CAUTION]
 > **Spend caps are off by default.** A night runs until the board is empty, the stop
 > time or the circuit breaker, however much it uses. On a subscription plan that is
