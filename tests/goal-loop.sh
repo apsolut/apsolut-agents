@@ -505,11 +505,13 @@ yesterday() { # what the runner wrote today becomes last night's
   sed -i "1s/$(D)/$Y/" "$W/runs/.pre-T-01"
   echo "$Y $(( $(date +%s) - 90000 ))" > "$W/runs/.night-current"
 }
+# one cut-off call: the fallback cost, or one minute when the clock passed a second
+booked() { case "$(cat "$W/runs/.spend-$1" 2>/dev/null)" in 0.10|0.15) return 0;; esac; return 1; }
 crashing
 run
 check "the runner is gone, the marker stays" '[ "$RC" -ne 0 ] && [ -s "$W/runs/.pre-T-01" ]'
 run
-check "the second start charges the first call and tells the worker" '[ "$(cat "$W/runs/.spend-$(D)")" = 0.15 ] && grep -q "AN EARLIER ATTEMPT WAS CUT OFF" "$W/runs/T-01-attempt1.prompt" && grep -q "refs/apsolut/attempts/T-01-interrupted1" "$W/runs/T-01-attempt1.prompt"'
+check "the second start charges the first call and tells the worker" 'booked "$(D)" && grep -q "AN EARLIER ATTEMPT WAS CUT OFF" "$W/runs/T-01-attempt1.prompt" && grep -q "refs/apsolut/attempts/T-01-interrupted1" "$W/runs/T-01-attempt1.prompt"'
 run; run
 check "the third crash blocks the card, and the night ends in order" '[ "$RC" -eq 0 ] && grep -q "^status: blocked" "$W/work/T-01.md" && grep -q "^Blocked by: harness" "$W/work/T-01.md" && [ "$(cat "$T/crash.n")" = 3 ]'
 check "the report says so" 'grep -q "T-01 blocked (by: harness)" "$W/runs/night-$(D).md"'
@@ -521,7 +523,7 @@ crashing; : > "$T/crash.cheat"
 run; yesterday; rm -f "$T/crash"
 run
 check "a restart on another night does not build on what the dead attempt left" '[ "$RC" -eq 0 ] && grep -q "^status: review" "$W/work/T-01.md" && [ "$(git -C "$R" diff --name-only main agent/fake/T-01 | tr "\n" " ")" = "a.txt t_a.txt.sh " ]'
-check "the dead call is on the night it ran in" '[ "$(cat "$W/runs/.spend-$Y")" = 0.15 ] && [ -s "$W/runs/.spend-$(D)" ]'
+check "the dead call is on the night it ran in" 'booked "$Y" && [ -s "$W/runs/.spend-$(D)" ]'
 crashing; : > "$T/crash.term"
 run; run; run; run
 check "a runner that is stopped four times has crashed zero times" '[ "$(cat "$T/crash.n")" = 4 ] && grep -q "^status: waiting" "$W/work/T-01.md" && [ "$(awk "NR==1{print \$2}" "$W/runs/.pre-T-01")" = 0 ]'
