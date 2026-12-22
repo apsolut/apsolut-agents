@@ -3,6 +3,17 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## v0.18.0 — 2026-12-22
+
+### Added
+- **`worktree.sh loose`: what was started and not finished.** Files not committed, stashes,
+  open worktrees, branches not merged, merged branches that can go, commits not pushed,
+  cards that wait for a person, saved attempts. Oldest first, each with the command that
+  closes it. It is asked of git each time and changes nothing. `status.sh` writes it into
+  `STATUS.md`, `session-end.sh` prints it. Long-lived branches are never offered for
+  deletion; name yours in `keep_branches:` (`HEARTBEAT.md` is yours, so copy the line from
+  the template). A squash-merged branch still reads as not merged.
+
 ## v0.17.2 — 2026-12-22
 
 ### Fixed
