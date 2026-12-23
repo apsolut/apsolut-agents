@@ -3,7 +3,7 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
-## Unreleased
+## v0.20.0 — 2026-12-23
 
 ### Added
 - **`--for <duration>`: a run with a time limit**, by day or by night (`runner.sh claude
