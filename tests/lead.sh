@@ -388,7 +388,7 @@ lead sh $DEL run stub T-01 --budget 1.5
 check "--budget 1.5 is refused before the card is touched" '[ "$LRC" -eq 2 ] && [ "$(st T-01)" = waiting ] && [ ! -e "$W/runs/.rounds-T-01" ]'
 sed -i 's/^worktree: .*/worktree:/' "$W/work/T-04.md"
 echo "worktree_dir: trees" >> "$W/HEARTBEAT.md"
-PGD=$(git -C "$R" rev-parse --git-dir); : > "$PGD/index.lock"
+PGD=$(git -C "$R" rev-parse --absolute-git-dir); : > "$PGD/index.lock"
 lead sh $DEL run stub T-04
 check "a failed spawn with an empty worktree: line leaves the primary index.lock alone" '[ "$LRC" -ne 0 ] && [ -f "$PGD/index.lock" ] && [ "$(st T-04)" = waiting ]'
 rm -f "$PGD/index.lock"; sed -i '/^worktree_dir: trees$/d' "$W/HEARTBEAT.md"
@@ -423,4 +423,35 @@ lead sh $WTS done T-02 --merge
 check "done --merge bounds green_cmd by check_timeout_minutes and leaves main put" '[ "$LRC" -eq 1 ] && grep -q "green_cmd timed out after 1m" "$T/lead.out" && [ "$(git -C "$R" rev-parse main)" = "$M_B4" ] && [ "$(git -C "$(wt T-02)" rev-parse --abbrev-ref HEAD)" = "agent/stub/T-02" ]'
 fi
 
-suite_end lead 94
+if want D19; then
+echo "[D19] nightshift.sh checks --for up front, and a closed night branch can be spawned again"
+setup "a.txt exists" 'test -f a.txt'
+NS=.apsolut-agents/scripts/nightshift.sh
+for bad in 0 0m 19h 1.5h nope EMPTY NONE EQEMPTY; do
+  LRC=0
+  case "$bad" in
+    EMPTY)   ( cd "$R" && NIGHTSHIFT_ASK=1 sh $NS fake --for "" ) > "$T/lead.out" 2>&1 || LRC=$? ;;
+    NONE)    ( cd "$R" && NIGHTSHIFT_ASK=1 sh $NS fake --for ) > "$T/lead.out" 2>&1 || LRC=$? ;;
+    EQEMPTY) ( cd "$R" && NIGHTSHIFT_ASK=1 sh $NS fake --for= ) > "$T/lead.out" 2>&1 || LRC=$? ;;
+    *)       ( cd "$R" && NIGHTSHIFT_ASK=1 sh $NS fake --for "$bad" ) > "$T/lead.out" 2>&1 || LRC=$? ;;
+  esac
+  [ "$LRC" -eq 1 ] && ! grep -q "How should tonight run" "$T/lead.out" && [ ! -e "$W/runs/.night-current" ] || { LRC=0; break; }
+done
+check "bad --for values are refused before the menu or any probe" '[ "$LRC" -eq 1 ]'
+card T-01 "make: a.txt"
+LRC=0; ( cd "$R" && printf '2\n' | NIGHTSHIFT_ASK=1 sh $NS fake --for 2m --no-questions ) > "$T/lead.out" 2>&1 || LRC=$?
+check "nightshift.sh shows the --for limit in its menu and banner" '[ "$LRC" -eq 0 ] && grep -q "for 2m (2m)" "$T/lead.out" && grep -q "NIGHT SHIFT.*for 2m" "$T/lead.out"'
+NID="NIGHT-2099-01-01"
+lead sh $WTS spawn night "$NID"
+NW=$(wt "$NID")
+( cd "$NW" && echo v1 > n.txt && git add n.txt && git commit -qm n1 )
+V1=$(git -C "$R" rev-parse "agent/night/$NID")
+lead sh $WTS done "$NID" --reject "start over"
+lead sh $WTS spawn night "$NID"
+check "a rejected night branch starts over from main and keeps the old try under a ref" '[ "$LRC" -eq 0 ] && [ "$(git -C "$R" rev-parse "refs/apsolut/attempts/$NID-earlier1")" = "$V1" ] && [ "$(git -C "$(wt "$NID")" rev-parse HEAD)" = "$(git -C "$R" rev-parse main)" ] && [ "$(sed -n "s/^commit: *//p" "$W/work/$NID.md")" = null ]'
+git -C "$R" worktree remove --force "$(wt "$NID")"
+lead sh $WTS spawn night "$NID"
+check "an unclosed night branch whose folder is gone is still refused" '[ "$LRC" -ne 0 ]'
+fi
+
+suite_end lead 98

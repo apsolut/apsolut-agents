@@ -1,5 +1,6 @@
 <!-- apsolut-agents: tier=2 kind=doc — runner.sh renders this; lines with this marker are stripped -->
 You are agent '{{AGENT}}' working alone and headless in the isolated git worktree at {{WT}} (your cwd), on branch {{BRANCH}}. Nobody will answer questions tonight. Implement the task card below so that it is provably done.
+The runner ends this call after {{MINUTES}} minutes, whatever state the work is in. Commit each step that works; what you have done is kept for the next attempt. Do not cut the card down to fit.
 
 === THE FINAL PRODUCT THIS CARD SERVES (context — do not try to own all of it) ===
 {{GOAL}}

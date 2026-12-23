@@ -690,4 +690,121 @@ sed 's/T-02/T-09/; s/^status: .*/status: waiting/' "$W/work/T-02.md" > "$T/T-09.
 check "a planner's card with such a check never reaches the board" '! why=$( WS=$W; card_ok "$T/T-09.md" ) && case "$why" in *"is not valid shell"*) ;; *) false;; esac'
 fi
 
-suite_end goal-loop 181
+land() { ( cd "$R" && sh .apsolut-agents/scripts/worktree.sh done "NIGHT-$(D)" "$@" ) > "$T/done.out" 2>&1 || cat "$T/done.out"; }
+save() { git -C "$R" add -A; git -C "$R" commit -qm "${1:-the human}" || true; }
+goal() { sed -i "s|^done_cmd:.*|done_cmd: $1|" "$W/GOAL.md"; save; }
+cst() { sed -n 's/^status: *//p' "$W/work/$1.md"; }
+
+if want G45; then
+echo "[G45] --for: the run's limit stops the lane, and never counts against a card"
+for bad in "" 0 0m 1.5h 19h -5 soon; do
+  setup "" ''; run "--for=$bad"
+  [ "$RC" -eq 1 ] && grep -q "^error: --for" "$T/runner.out" && [ ! -e "$W/runs/.night-current" ] || break
+done
+check "a limit it cannot read is refused before a night is opened" '[ "$RC" -eq 1 ] && [ "$bad" = soon ] && [ ! -e "$W/runs/.night-current" ]'
+F=$(sed -n '/^room() /p; /^cap() {/,/^}/p; /^boxed() {/,/^}/p; /^RESERVE=/p' "$ROOT/template/scripts/runner.sh")
+sums() { # $1 --for minutes, $2 seconds since the launch → "<room yes|no> <what a 45-minute call gets>"
+  ( FOR_MIN=$1; DEADLINE=$(( $(date +%s) - $2 + $1 * 60 )); eval "$F"; if room; then a=yes; else a=no; fi; echo "$a $(cap 45)" )
+}
+check "without --for there is always room, and no call is cut" '[ "$(sums 0 99999)" = "yes 45" ]'
+check "the last quarter starts nothing new, ten minutes at most" '[ "$(sums 60 2900)" = "yes 12" ] && [ "$(sums 60 3100)" = "no 9" ] && [ "$(sums 1080 63000)" = "yes 30" ] && [ "$(sums 20 960)" = "no 4" ]'
+check "a call is never given 0 minutes: to timeout that is no limit" '[ "$(sums 1 60)" = "no 1" ] && [ "$(sums 30 9000)" = "no 1" ]'
+echo '{"finished_reason":"print_timeout"}' > "$T/stop"; echo done > "$T/fine"
+eval "$(sed -n '/^cli_stop() {/,/^}/p' "$ROOT/template/scripts/runner.sh")"; eval "$(printf '%s\n' "$F" | sed -n '/^boxed() {/,/^}/p')"
+check "only a call the limit had shortened was cut by the limit" 'boxed 3 45 124 "$T/fine" && boxed 3 45 3 "$T/stop" && ! boxed 45 45 124 "$T/fine" && ! boxed 3 45 1 "$T/fine"'
+
+setup "a.txt exists" 'test -f a.txt'
+card T-01 "make: a.txt
+cut-once: yes"
+run --for=1m
+check "the run ends in order, on its limit" '[ "$RC" -eq 0 ] && grep -q "reason: time limit (1m)" "$W/reports/$(D).md" && [ ! -e "$W/runs/.night-current" ]'
+check "the card is waiting again, with no attempt charged, and the report says so" '[ "$(cst T-01)" = waiting ] && [ ! -e "$W/runs/.attempts-$(D)-T-01" ] && grep -q "^| T-01 | waiting " "$W/reports/$(D).md" && [ -z "$(ls "$W/claims")" ]'
+check "the worker was told how long it had" 'grep -q "ends this call after 1 minutes" "$W/runs/T-01-attempt1.prompt" && grep -q "cap=1" "$W/runs/T-01-attempt1.out"'
+run
+check "the next run is told where the unfinished work is, and lands the card on attempt 1" '[ "$RC" -eq 0 ] && [ "$(cat "$W/runs/.attempts-$(D)-T-01")" = 1 ] && grep -q "refs/apsolut/attempts/T-01-interrupted1" "$W/runs/T-01-attempt1.prompt" && git -C "$R" cat-file -e refs/apsolut/attempts/T-01-interrupted1:half.txt && grep -q loose "$W/runs/T-01-interrupted1.diff" && ! git -C "$R" cat-file -e "$(NB):half.txt" 2>/dev/null'
+# two worker calls at 0.05, a verifier and two reviewers at 0.01
+check "the call that was cut is paid for once" '[ "$(cat "$W/runs/.spend-$(D)")" = 0.13 ]'
+
+setup "planner-cut" 'test -f never.txt'
+run --for=1m
+check "a planner cut by the limit is no empty round" '[ "$RC" -eq 0 ] && grep -q "reason: time limit (1m)" "$W/reports/$(D).md" && [ "$(rounds)" = 0 ] && ! grep -q "is down" "$W/agent-log.md"'
+
+setup "a.txt exists" 'test -f a.txt'
+sed -i "s|^cmd_fake: .*|cmd_fake: FAKE_QUOTA=$T/quota sh $FAKE|" "$W/HEARTBEAT.md"; save
+card T-01 "make: a.txt
+worker-quota: yes
+worker-quota-secs: 600"
+S0=$(date +%s); run --for=2m
+check "throttled past the limit: it ends at once as waiting on quota, with nothing charged" '[ "$RC" -eq 7 ] && [ $(( $(date +%s) - S0 )) -lt 120 ] && grep -q "Lane stopped, waiting on quota: the fake CLI is throttled" "$W/reports/$(D).md" && [ "$(cst T-01)" = waiting ] && [ ! -e "$W/runs/.attempts-$(D)-T-01" ]'
+fi
+
+if want G46; then
+echo "[G46] --for against a real clock: a call that hangs is killed, a card that is done is still landed"
+setup "a.txt exists" 'test -f a.txt'
+card T-01 "make: a.txt
+hang-once: yes"
+S0=$(date +%s); run --for=1m; S1=$(( $(date +%s) - S0 ))
+check "the hanging call is killed at the limit" '[ "$RC" -eq 0 ] && [ "$S1" -ge 55 ] && [ "$S1" -lt 180 ] && grep -q "reason: time limit (1m)" "$W/reports/$(D).md" && [ "$(cst T-01)" = waiting ] && [ ! -e "$W/runs/.attempts-$(D)-T-01" ]'
+check "no reviewer is started after the limit, and the report says so" 'grep -q "^Not reviewed: the time limit (1m)" "$W/reports/$(D).md" && [ ! -e "$W/runs/.review-$(D).out" ]'
+setup "a.txt exists" 'test -f a.txt'
+card T-01 "make: a.txt
+sleep-until: $(( $(date +%s) + 63 ))"
+run --for=1m
+check "a card finished past the limit is judged and merged, and the goal it meets is seen" '[ "$RC" -eq 0 ] && grep -q "^integrated: $(NB)" "$W/work/T-01.md" && grep -q "^verified: test-verified" "$W/work/T-01.md" && grep -q "reason: goal met" "$W/reports/$(D).md"'
+fi
+
+if want G47; then
+echo "[G47] a second run on the same day: same night id, nothing stale from the first"
+setup "b.txt exists" 'test -f b.txt'
+sed -i "s|^max_plan_rounds:.*|max_plan_rounds: 1|" "$W/GOAL.md"; save
+run; save; land --merge
+git -C "$R" rm -q b.txt t_b.txt.sh; save "b.txt again, please"
+# as nightshift.sh does: the questions open the night, and the run joins it
+( cd "$R" && sh .apsolut-agents/scripts/runner.sh fake --questions --mode own ) > "$T/q.out" 2>&1
+run
+check "after --merge it plans again with a round budget of its own, and new card ids" '[ "$RC" -eq 0 ] && [ "$(rounds)" = 2 ] && grep -q "^integrated: $(NB)" "$W"/work/G*r2-1.md && grep -q "plan rounds used: 1 / 1" "$W/reports/$(D).md"'
+check "the first report is kept beside the new one" '[ -s "$W/reports/$(D)-prev1.md" ] && grep -q "reason: goal met" "$W/reports/$(D).md"'
+
+setup "a.txt exists" 'test -f a.txt \&\& test -f c.txt'
+sed -i "s|^max_consecutive_failures_lane:.*|max_consecutive_failures_lane: 1|" "$W/HEARTBEAT.md"
+card T-01 "make: a.txt"; card T-02 "make: c.txt
+flaky: yes"; save
+run; save; V1=$(git -C "$R" rev-parse "$(NB)"); land --reject "a.txt is wrong"; goal 'test -f c.txt'
+run
+check "after --reject it starts a clean night branch and keeps the old one under a ref" '[ "$RC" -eq 0 ] && [ "$(git -C "$R" rev-parse "refs/apsolut/attempts/NIGHT-$(D)-earlier1")" = "$V1" ]'
+check "a card left over from it does not bring the rejected work back" 'git -C "$R" cat-file -e "$(NB):c.txt" && ! git -C "$R" cat-file -e "$(NB):a.txt" 2>/dev/null'
+check "it still knows its failed attempt" '[ "$(cat "$W/runs/.attempts-$(D)-T-02")" = 2 ] && grep -q "PREVIOUS ATTEMPT FAILED" "$W/runs/T-02-attempt2.prompt"'
+check "the rejected card no longer counts as integrated" 'grep -q "^integrated: null" "$W/work/T-01.md"'
+card T-03 "make: g.txt"
+( cd "$R" && sh .apsolut-agents/scripts/worktree.sh spawn fake T-03 --base "refs/apsolut/attempts/NIGHT-$(D)-earlier1" ) > /dev/null 2>&1
+WT3=$(sed -n 's/^worktree: *//p' "$W/work/T-03.md"); echo mine > "$WT3/mine.txt"; git -C "$WT3" add mine.txt; git -C "$WT3" commit -qm "a person's"
+sed -i 's/^status: .*/status: waiting/' "$W/work/T-03.md"; goal 'test -f g.txt'
+run
+check "a leftover card with a person's own commits keeps them" '[ "$RC" -eq 0 ] && git -C "$R" cat-file -e "$(NB):mine.txt" && git -C "$R" cat-file -e "$(NB):g.txt"'
+
+setup "a.txt exists" 'test -f a.txt'
+card T-01 "make: a.txt"; cp "$R/run-tests.sh" "$T/good"; echo "exit 1" > "$R/run-tests.sh"; save
+run; H1=$RC; cp "$T/good" "$R/run-tests.sh"; save "fix the green script"
+run
+check "a fix on the default branch reaches a night that holds nothing yet" '[ "$H1" -eq 4 ] && [ "$RC" -eq 0 ] && grep -q "reason: goal met" "$W/reports/$(D).md"'
+save; land --merge; save
+echo hi > "$R/human.txt"; save
+echo "$(NB) $MAIN0 T-99" > "$W/runs/.integrating-$(D)"
+card T-02 "make: d.txt"; goal 'test -f d.txt'
+run
+check "a merge journal left from the landed night does not roll the new branch back" '[ "$RC" -eq 0 ] && git -C "$R" cat-file -e "$(NB):human.txt" && git -C "$R" cat-file -e "$(NB):a.txt"'
+
+setup "a.txt exists" 'test -f a.txt'
+card T-01 "make: a.txt"; save
+run --mode=own; save
+card T-04 "make: p.txt"; card T-05 "make: q.txt"; goal 'test -f p.txt \&\& test -f q.txt'
+run --mode=own
+check "a new finish check on the same night is not held to the old milestone" '[ "$RC" -eq 0 ] && grep -q "^integrated: $(NB)" "$W/work/T-04.md" && grep -q "^integrated: $(NB)" "$W/work/T-05.md" && [ "$(cat "$W/runs/.attempts-$(D)-T-04")" = 1 ]'
+
+setup "stuck-please" 'test -f b.txt'
+run; S1=$RC; sed -i "s|^goal:.*|goal: b.txt exists|" "$W/GOAL.md"; save
+run
+check "a STUCK that was answered is not in the next report" '[ "$S1" -eq 6 ] && [ "$RC" -eq 0 ] && ! grep -q "Planner is stuck" "$W/reports/$(D).md"'
+fi
+
+suite_end goal-loop 207

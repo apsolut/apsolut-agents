@@ -461,14 +461,19 @@ spawn)
     if git -C "$REPO" worktree list --porcelain | tr -d '\r' | grep -qxF "branch refs/heads/$BRANCH"; then
       echo "error: $BRANCH already has a worktree (git worktree list). If its folder is gone: git worktree prune" >&2; exit 1
     fi
-    case "$ID" in NIGHT-*) ;; *)
+    closed=yes
+    case "$ID" in NIGHT-*)
+      nc=""; [ -f "$WORK" ] && nc=$(fm_get "$WORK" commit)
+      case "$nc" in ''|null) closed=no ;; esac ;;
+    esac
+    if [ "$closed" = yes ]; then
       if ! git -C "$REPO" merge-base --is-ancestor "$BRANCH" "${BASE:-HEAD}"; then
         k=1; while git -C "$REPO" show-ref -q --verify "refs/apsolut/attempts/$ID-earlier$k"; do k=$((k+1)); done
         KEPT="refs/apsolut/attempts/$ID-earlier$k"
         git -C "$REPO" update-ref "$KEPT" "refs/heads/$BRANCH"
       fi
-      FRESH=-B ;;
-    esac
+      FRESH=-B
+    fi
   fi
   # --base: start from another branch (the night integration branch) instead of HEAD.
   # Before the card is touched, so a refusal leaves the card as it was.
@@ -486,6 +491,7 @@ spawn)
   else
     fm_set "$WORK" status writing
     fm_set "$WORK" owner "$AGENT"
+    fm_set "$WORK" commit null
     fm_set "$WORK" updated "$TODAY"
   fi
 

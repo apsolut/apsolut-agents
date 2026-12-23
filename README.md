@@ -123,9 +123,10 @@ sh .apsolut-agents/scripts/runner.sh claude --once   # one card through the whol
 sh .apsolut-agents/scripts/worktree.sh done T-01 --merge
 ```
 
-When single cards are boring, drop `--once` and let it run the night. To watch one,
-start it with `nightshift.sh` in place of `runner.sh`: same arguments, with the
-lane's progress in colour and a summary at the end.
+When single cards are boring, drop `--once`: run a fixed window during the day
+(`--for 90m`) or let it run the night. To watch either, start it with `nightshift.sh`
+in place of `runner.sh`: same arguments, with the lane's progress in colour and a
+summary at the end.
 
 ## How a night works
 

@@ -73,6 +73,15 @@ s_shared() {
   th_r=$(grep -oE "'rate\.\?limit[^']+'" template/scripts/runner.sh || true)
   th_d=$(grep -oE "'rate\.\?limit[^']+'" template/scripts/delegate.sh || true)
   [ -n "$th_r" ] && [ "$th_r" = "$th_d" ] || { echo "throttle pattern drifted between runner.sh and delegate.sh"; return 1; }
+  fm_r=$(grep '^for_min() {' template/scripts/runner.sh || true)
+  fm_n=$(grep '^for_min() {' template/scripts/nightshift.sh || true)
+  [ -n "$fm_r" ] && [ "$fm_r" = "$fm_n" ] || { echo "for_min() missing or drifted between runner.sh and nightshift.sh"; return 1; }
+  eval "$fm_r"
+  [ "$(for_min 1)" = 1 ] && [ "$(for_min 90m)" = 90 ] && [ "$(for_min 08m)" = 8 ] && [ "$(for_min 2h)" = 120 ] && [ "$(for_min 1h30m)" = 90 ] && [ "$(for_min 18h)" = 1080 ] || { echo "for_min valid cases failed"; return 1; }
+  for bad in '' 0 0m 0h 1h0m 1081 1081m 19h 1.5h -5m abc; do
+    if [ "$bad" = 1h0m ]; then [ "$(for_min 1h0m)" = 60 ] || { echo "1h0m failed"; return 1; }; continue; fi
+    ! for_min "$bad" >/dev/null 2>&1 || { echo "for_min accepted invalid '$bad'"; return 1; }
+  done
 }
 s_labels() {
   find template -name '*.md' > "$TMP/md"; [ -s "$TMP/md" ] || { echo "found no .md file under template/"; return 1; }

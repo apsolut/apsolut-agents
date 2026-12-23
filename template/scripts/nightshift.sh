@@ -1,8 +1,8 @@
 #!/bin/sh
 # apsolut-agents: tier=2 kind=doc
 # SPDX-License-Identifier: MIT — (c) 2026 Aleksandar Perisic (apsolut) — https://github.com/apsolut/apsolut-agents
-# nightshift.sh <agent> [--once|--drain] [--mode default|own|free] [--no-questions]
-# — start a night and watch it, in colour.
+# nightshift.sh <agent> [--once|--drain] [--for <duration>] [--mode default|own|free] [--no-questions]
+# — start a night (or a time-boxed run) and watch it, in colour.
 #
 # A thin front for runner.sh: the same arguments, the same exit code. While the
 # runner works it shows this lane's TICK lines from agent-log.md as they are written,
@@ -20,7 +20,9 @@ set -eu
 
 WS=$(cd "$(dirname "$0")/.." && pwd)
 LOG="$WS/agent-log.md"
-AGENT=${1:?usage: nightshift.sh <agent> [--once|--drain] [--mode default|own|free] [--no-questions]}
+USAGE="usage: nightshift.sh <agent> [--once|--drain] [--for <duration>] [--mode default|own|free] [--no-questions]"
+AGENT=${1:?$USAGE}
+for_min() { printf '%s\n' "$1" | awk '/^[0-9]+m?$/{m=$0+0} /^[0-9]+h$/{m=$0*60} /^[0-9]+h[0-9]+m$/{split($0,p,"h");m=p[1]*60+p[2]} END{if(m<1||m>1080)exit 1;print int(m)}'; }
 
 if [ -n "${NO_COLOR:-}" ]; then COLOR=no
 elif [ "${CLICOLOR_FORCE:-0}" = 1 ] || [ -t 1 ]; then COLOR=yes
@@ -44,10 +46,29 @@ paint() {
 # --- how should tonight run? ---------------------------------------------------------
 GOALF="$WS/GOAL.md"; HB="$WS/HEARTBEAT.md"; TAB=$(printf '\t')
 gk() { if [ -f "$GOALF" ]; then sed -n "s/^$1:[[:space:]]*//p" "$GOALF" | head -1 | tr -d '\r'; fi; }
-HAS_MODE=no; NOQ=no; ONCE=no
+HAS_MODE=no; NOQ=no; ONCE=no; FOR_ARG=""; FOR_MIN=""
+wfor=no
 for a in "$@"; do
-  case "$a" in --mode|--mode=*) HAS_MODE=yes;; --no-questions) NOQ=yes;; --once) ONCE=yes;; esac
+  if [ "$wfor" = yes ]; then
+    FOR_ARG=$a; wfor=no
+    [ -n "$FOR_ARG" ] || { echo "error: --for needs a duration (for example 90m, 2h, 1h30m)" >&2; exit 1; }
+    continue
+  fi
+  case "$a" in
+    --mode|--mode=*) HAS_MODE=yes;;
+    --no-questions) NOQ=yes;;
+    --once) ONCE=yes;;
+    --for) wfor=yes;;
+    --for=*) FOR_ARG=${a#--for=}; [ -n "$FOR_ARG" ] || { echo "error: --for needs a duration (for example 90m, 2h, 1h30m)" >&2; exit 1; };;
+  esac
 done
+[ "$wfor" = no ] || { echo "error: --for needs a duration (for example 90m, 2h, 1h30m)" >&2; exit 1; }
+if [ -n "$FOR_ARG" ]; then
+  FOR_MIN=$(for_min "$FOR_ARG") || {
+    echo "error: --for '$FOR_ARG' — give 1m to 18h in whole minutes or hours (for example 90m, 2h, 1h30m)" >&2
+    exit 1
+  }
+fi
 # runner.sh does not know --no-questions: take it out of the arguments it gets
 if [ "$NOQ" = yes ]; then
   for a in "$@"; do shift; [ "$a" = "--no-questions" ] || set -- "$@" "$a"; done
@@ -55,14 +76,16 @@ fi
 MODE=""
 if { [ -t 0 ] || [ "${NIGHTSHIFT_ASK:-}" = 1 ]; } && [ -n "$(gk done_cmd)" ] && [ "$HAS_MODE" = no ] && [ "$ONCE" = no ]; then
   ST=$(sed -n 's/^stop_time:[[:space:]]*//p' "$HB" 2>/dev/null | head -1 | tr -d '\r'); ST=${ST:-07:00}
+  if [ -n "$FOR_ARG" ]; then UNTIL_TXT="for $FOR_ARG (${FOR_MIN}m)"; RUN_TXT="run for $FOR_ARG"
+  else UNTIL_TXT="$ST"; RUN_TXT="run until $ST"; fi
   case "$(gk night_mode)" in own) DN=2;; free) DN=3;; *) DN=1;; esac
   printf '\n%sGoal%s     %s\n' "$BLD" "$OFF" "$(gk goal)"
   printf '%sFinish%s   %s\n' "$BLD" "$OFF" "$(gk done_cmd)"
-  printf '%sUntil%s    %s\n\n' "$BLD" "$OFF" "$ST"
+  printf '%sUntil%s    %s\n\n' "$BLD" "$OFF" "$UNTIL_TXT"
   echo "How should tonight run?"
   echo "  1) Default      stop when the finish check passes; questions wait for you"
-  echo "  2) On its own   run until $ST; clear its own stalls; questions wait for you"
-  echo "  3) Free run     run until $ST; answer its own questions, and tell you in the morning"
+  echo "  2) On its own   $RUN_TXT; clear its own stalls; questions wait for you"
+  echo "  3) Free run     $RUN_TXT; answer its own questions, and tell you in the morning"
   printf '> [%s] ' "$DN"
   IFS= read -r ans || ans=""
   case "${ans:-$DN}" in
@@ -107,7 +130,8 @@ for a in "$@"; do
 done
 [ -n "$MODE" ] || MODE=$(gk night_mode)
 
-printf '%s  NIGHT SHIFT  %s lane %s%s%s  %s\n' "$MAG" "$OFF" "$BLD" "$AGENT" "$OFF" "${MODE:+mode $MODE, }until stop_time"
+if [ -n "$FOR_ARG" ]; then END_TXT="for $FOR_ARG"; else END_TXT="until stop_time"; fi
+printf '%s  NIGHT SHIFT  %s lane %s%s%s  %s\n' "$MAG" "$OFF" "$BLD" "$AGENT" "$OFF" "${MODE:+mode $MODE, }$END_TXT"
 
 # follow the log by polling: portable, and it stops when we say so
 STOPF=$(mktemp); rm -f "$STOPF"

@@ -1,10 +1,12 @@
 #!/bin/sh
 # apsolut-agents: tier=2 kind=doc
 # SPDX-License-Identifier: MIT — (c) 2026 Aleksandar Perisic (apsolut) — https://github.com/apsolut/apsolut-agents
-# runner.sh <agent> [--once|--drain] [--mode default|own|free] — Night Shift: overnight
+# runner.sh <agent> [--once|--drain] [--for <duration>] [--mode default|own|free] — Night Shift: overnight
 # task runner, one lane per agent.
 #   --once   one card through the whole pipeline, then stop (the supervised v0 gate)
 #   --drain  work until the board is empty (or the goal is met), then stop; no idle wait
+#   --for    a run with a time limit, day or night: 45, 90m, 2h, 1h30m. Counts from now, takes
+#            the place of stop_time, and ends early when there is nothing left (--drain)
 #   --mode   how much the night may decide (v0.15; GOAL.md night_mode is the standing answer):
 #            default  stop when the finish check passes; questions wait for the human
 #            own      run to stop_time: clear its own stalls, and past the finish check
@@ -26,14 +28,22 @@ set -eu
 GIT_TERMINAL_PROMPT=0; GCM_INTERACTIVE=never; GH_PROMPT_DISABLED=1
 export GIT_TERMINAL_PROMPT GCM_INTERACTIVE GH_PROMPT_DISABLED
 
-USAGE="usage: runner.sh <agent> [--once|--drain] [--mode default|own|free] [--questions]"
+# minutes in 45, 90m, 2h or 1h30m; fails on anything else, on 0, and past 18h (the life of
+# runs/.night-current). nightshift.sh has the same line, and tests/gate.sh compares them.
+for_min() { printf '%s\n' "$1" | awk '/^[0-9]+m?$/{m=$0+0} /^[0-9]+h$/{m=$0*60} /^[0-9]+h[0-9]+m$/{split($0,p,"h");m=p[1]*60+p[2]} END{if(m<1||m>1080)exit 1;print int(m)}'; }
+
+USAGE="usage: runner.sh <agent> [--once|--drain] [--for <duration>] [--mode default|own|free] [--questions]"
 AGENT=${1:?$USAGE}
-ONCE=no; DRAIN=no; MODE_ARG=""; QUESTIONS=no
+ONCE=no; DRAIN=no; MODE_ARG=""; QUESTIONS=no; FOR_MIN=0; FOR_TXT=""
 shift
 while [ $# -gt 0 ]; do
   case "$1" in
     --once) ONCE=yes; DRAIN=yes ;;
     --drain) DRAIN=yes ;;
+    --for|--for=*)
+      case "$1" in --for) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 1; }; FOR_TXT=$2; shift ;; *) FOR_TXT=${1#--for=} ;; esac
+      FOR_MIN=$(for_min "$FOR_TXT") || { echo "error: --for '$FOR_TXT' — give 1m to 18h in whole minutes or hours (for example 90m, 2h, 1h30m)" >&2; exit 1; }
+      DRAIN=yes ;;
     --mode) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 1; }; MODE_ARG=$2; shift ;;
     --mode=*) MODE_ARG=${1#--mode=} ;;
     --questions) QUESTIONS=yes ;;
@@ -64,10 +74,20 @@ if [ -f "$NIGHTF" ]; then
     [ $(( NOW - ne )) -lt 64800 ] && { DATE=$nd; REUSED=yes; } ;;
   esac
 fi
-# a new night starts with no lane results and no plateau count; a lane joining an open
-# night keeps the others'
-[ "$REUSED" = yes ] || { echo "$DATE $NOW" > "$NIGHTF"; rm -f "$WS/runs/.lane-end-$DATE-"* "$WS/runs/.last-round-$DATE"; }
-REPORT="$WS/reports/$DATE.md"; SPENDF="$WS/runs/.spend-$DATE"
+REPORT="$WS/reports/$DATE.md"
+# What a new launch starts without: lane results, the plateau count, the round budget of the
+# launch before (night_setup writes a new one) and a STUCK that was answered (its round's
+# folder in runs/ has a copy). An earlier report of the same day is kept beside the new one.
+# A lane joining an open night keeps all of it.
+if [ "$REUSED" = no ]; then
+  echo "$DATE $NOW" > "$NIGHTF"
+  rm -f "$WS/runs/.lane-end-$DATE-"* "$WS/runs/.last-round-$DATE" "$WS/runs/.round-base-$DATE" "$WS/runs/STUCK-$DATE.md"
+  if [ -f "$REPORT" ]; then
+    rk=1; while [ -e "$WS/reports/$DATE-prev$rk.md" ]; do rk=$((rk+1)); done
+    mv "$REPORT" "$WS/reports/$DATE-prev$rk.md" 2>/dev/null || true
+  fi
+fi
+SPENDF="$WS/runs/.spend-$DATE"
 # written before a merge into the night branch, removed once the merge is rolled back
 # or the card is marked integrated: "<night branch> <tip before the merge> <card id>"
 INTEGJ="$WS/runs/.integrating-$DATE"
@@ -93,6 +113,31 @@ num_or() { case "$1" in ''|*[!0-9.]*|*.*.*) echo "$2";; *) echo "$1";; esac; }
 # a time limit must be a whole number above zero: `timeout 0` means "no limit", and
 # nobody who wrote 0 meant a call that may run forever
 pos_int_or() { case "$1" in ''|*[!0-9]*) echo "$2";; *) if [ "$1" -gt 0 ]; then echo "$1"; else echo "$2"; fi;; esac; }
+
+# --- the time limit of this run (--for) ---------------------------------------------
+# The clock runs from the launch, preflight probes included. Without --for each of these
+# leaves everything as it was.
+DEADLINE=$(( NOW + FOR_MIN * 60 )); BOX_END="time limit ($FOR_TXT)"
+RESERVE=$(( FOR_MIN / 4 )); [ "$RESERVE" -le 10 ] || RESERVE=10
+# is there time to start a model call, now or $1 seconds from now? The last quarter of the
+# run, ten minutes at most, starts nothing new.
+room() { [ "$FOR_MIN" -eq 0 ] || [ $(( DEADLINE - $(date +%s) - ${1:-0} )) -gt $(( RESERVE * 60 )) ]; }
+# $1 minutes, cut to what is left. Never 0: to `timeout` that means no limit at all.
+cap() {
+  cpm=$1
+  if [ "$FOR_MIN" -gt 0 ]; then
+    cpl=$(( (DEADLINE - $(date +%s) + 59) / 60 )); [ "$cpl" -ge 1 ] || cpl=1
+    [ "$cpl" -ge "$cpm" ] || cpm=$cpl
+  fi
+  echo "$cpm"
+}
+# Did the run's limit end this call, and not the call's own? $1 its cap, $2 its usual cap,
+# $3 exit code, $4 output. A CLI that stops itself a minute early (agy) says so in its output.
+boxed() {
+  [ "$1" -lt "$2" ] || return 1
+  case "$3" in 124|137) return 0;; esac
+  [ "$(cli_stop "$4")" = timeout ]
+}
 
 TIMEOUT_MIN=$(pos_int_or "$(cfg card_timeout_minutes)" 45)
 HELPER_MIN=$(pos_int_or "$(cfg helper_timeout_minutes)" 20)
@@ -182,8 +227,13 @@ RESEARCHERS=$(rlist "$(cfg research_agent)")
 MAX_RROUNDS=$(num_or "$(gcfg max_research_rounds)" 2)
 RDIR="$WS/runs/research-$DATE"; RROUND_FILE="$WS/runs/.research-rounds-$DATE"
 RREQ="$WS/runs/research-requests-$DATE.md"
-# the commit where the finish check first passed tonight (modes own and free)
+# the commit where the finish check first passed tonight (modes own and free); line 2 is
+# that finish check
 MILESTONE_F="$WS/runs/.milestone-$DATE"
+# Rounds keep their numbers all day, so no two cards get one id. Each launch has its own
+# budget: this file holds the plan, explorer and research rounds used before it.
+BASEF="$WS/runs/.round-base-$DATE"
+rbase() { num_or "$(awk -v n="$1" 'NR==1{print $n}' "$BASEF" 2>/dev/null || true)" 0; }
 past_goal() { [ -f "$MILESTONE_F" ]; }
 # protect: git pathspecs no card may change (the judge: the predicate's script, the
 # acceptance tests, the green script, CI config). HEARTBEAT applies to every night,
@@ -252,6 +302,9 @@ in_stop_window() { awk -v n="$(now_hhmm)" -v s="$STOP" 'BEGIN{n=int(n);s=int(s);
 # started during the morning window (e.g. a supervised 08:00 run) → don't stop instantly;
 # the stop gate re-arms once the clock leaves the window (past noon or past midnight).
 ARMED=yes; in_stop_window && ARMED=no
+# time to stop waiting: --for takes the place of stop_time
+time_over() { if [ "$FOR_MIN" -gt 0 ]; then ! room; else [ "$ARMED" = yes ] && in_stop_window; fi; }
+if [ "$FOR_MIN" -gt 0 ]; then UNTIL="until the time limit ($FOR_TXT)"; else UNTIL="until stop_time"; fi
 
 notify() { [ -n "$NTFY" ] && curl -s --connect-timeout 10 --max-time 20 -d "night-shift[$AGENT]: $1" "$NTFY" >/dev/null 2>&1 || true; }
 tick() { printf 'TICK: %s %s %s\n' "$AGENT" "$(date '+%m-%d %H:%M')" "$1" >> "$LOG"; }
@@ -831,9 +884,20 @@ night_setup() {
   # write the night card while the first lane is still filling it in. The wait is
   # long because the first lane may be running setup_cmd.
   lock .integrate || lock .integrate || { echo "error: could not take the integration lock" >&2; exit 1; }
-  NIGHT_WT=""; [ -f "$NIGHT_CARD" ] && NIGHT_WT=$(fm_get "$NIGHT_CARD" worktree)
-  if [ -z "$NIGHT_WT" ] || [ "$NIGHT_WT" = null ] || [ ! -d "$NIGHT_WT" ]; then
+  # commit: is written by `worktree.sh done` alone, so it says this night was landed or
+  # turned down. Spawn has to see it: it keeps the old branch under a ref, and clears it.
+  NIGHT_WT=""; nclosed=""
+  if [ -f "$NIGHT_CARD" ]; then NIGHT_WT=$(fm_get "$NIGHT_CARD" worktree); nclosed=$(fm_get "$NIGHT_CARD" commit); fi
+  [ "$nclosed" != null ] || nclosed=""
+  if [ -z "$NIGHT_WT" ] || [ "$NIGHT_WT" = null ] || [ ! -d "$NIGHT_WT" ] || [ -n "$nclosed" ]; then
     sh "$WS/scripts/worktree.sh" spawn night "$NIGHT_ID" >/dev/null
+    # nothing of an earlier night branch of this day holds for the new one: a merge journal
+    # would roll it back to the old tip, and a card that was turned down is not in it
+    rm -f "$MILESTONE_F" "$INTEGJ" "$BASEF"
+    for f in "$WS"/work/*.md; do is_card "$f" || continue
+      [ "$(fm_get "$f" integrated)" = "agent/night/$NIGHT_ID" ] || continue
+      [ -n "$(git -C "$REPO" log HEAD --merges -F --format=%h --grep="night: integrate $(fm_get "$f" id) " -1)" ] || fm_set "$f" integrated null
+    done
     setup_wt "$(fm_get "$NIGHT_CARD" worktree)" || { unlock .integrate; finish "harness: setup_cmd failed in the night worktree (runs/.setup-$NIGHT_ID.out)" 4; }
     fm_set "$NIGHT_CARD" title "Night integration $DATE — $(gcfg goal | cut -c1-60)"
     fm_set "$NIGHT_CARD" spike true
@@ -847,6 +911,22 @@ night_setup() {
   NIGHT_WT=$(fm_get "$NIGHT_CARD" worktree); NIGHT_BR=$(fm_get "$NIGHT_CARD" branch)
   NIGHT_BASE=$(fm_get "$NIGHT_CARD" base)
   heal_night
+  # The first lane of this launch. Asked of the file and not of REUSED: a launch joins the
+  # night that --questions opened just before it.
+  if [ ! -f "$BASEF" ]; then
+    # a night branch that holds nothing of its own starts from what the human has now: the
+    # fix they made on the default branch may be why the night was started again
+    nh=$(git -C "$REPO" rev-parse HEAD)
+    if [ "$(git -C "$NIGHT_WT" rev-parse HEAD)" != "$nh" ] && git -C "$NIGHT_WT" merge-base --is-ancestor HEAD "$nh" \
+       && git -C "$NIGHT_WT" merge --ff-only -q "$nh" >/dev/null 2>&1; then
+      fm_set "$NIGHT_CARD" base "$nh"; NIGHT_BASE=$nh; rm -f "$MILESTONE_F"
+      tick "moved the empty night branch up to $(printf '%.7s' "$nh")"
+      setup_wt "$NIGHT_WT" || { unlock .integrate; finish "harness: setup_cmd failed in the night worktree (runs/.setup-$(basename "$NIGHT_WT").out)" 4; }
+    fi
+    # another finish check: the old milestone says nothing about it
+    if past_goal && [ "$(sed -n 2p "$MILESTONE_F")" != "$DONE_CMD" ]; then rm -f "$MILESTONE_F"; fi
+    echo "$(num_or "$(cat "$ROUND_FILE" 2>/dev/null)" 0) $(num_or "$(cat "$XROUND_FILE" 2>/dev/null)" 0) $(num_or "$(cat "$RROUND_FILE" 2>/dev/null)" 0)" > "$BASEF"
+  fi
   unlock .integrate
 }
 # Put the night branch back on a known tip. A refused merge must never stay on it:
@@ -1054,11 +1134,12 @@ last_judge() {
   elif round_progressed; then NOPROG=0; else NOPROG=$((NOPROG+1)); fi
   COUNTED=yes; last_save
 }
-plan_round() { # 0 = cards accepted, 1 = STUCK, 2 = no usable cards, 3 = rounds exhausted, 4 = the planner was set aside (round not counted), 5 = no planner is up
+plan_round() { # 0 = cards accepted, 1 = STUCK, 2 = no usable cards, 3 = rounds exhausted, 4 = the planner was set aside (round not counted), 5 = no planner is up, 6 = no time left for it (--for; round not counted)
+  room || return 6
   PLAG=$(pick_agent "$PLANNERS" || true)
   [ -n "$PLAG" ] || return 5
   R=$(( $(num_or "$(cat "$ROUND_FILE" 2>/dev/null || echo 0)" 0) + 1 ))
-  [ "$R" -le "$MAX_ROUNDS" ] || return 3
+  [ "$R" -le $(( $(rbase 1) + MAX_ROUNDS )) ] || return 3
   echo "$R" > "$ROUND_FILE"
   STAGE="$WS/runs/plan-$DATE-r$R"; mkdir -p "$STAGE"
   if [ -n "$LAST_ROUND_IDS" ]; then
@@ -1083,7 +1164,7 @@ NONE of these reached the night branch. Attack the premise the last round shared
   pv MAX_CARDS "$MAX_CARDS"; pv STAGE "$PSTAGE"; pv NEXT_ID "G$(date +%m%d)r$R-1"
   PF="$STAGE/.prompt.md"; p_render planner "$PF"
   guard_begin; tick "plan round $R ($PLAG)"
-  prc=0; run_cli "$PLAG" "$PSNAP" "$HELPER_MIN" "$PF" "$STAGE/.out" || prc=$?
+  hcap=$(cap "$HELPER_MIN"); prc=0; run_cli "$PLAG" "$PSNAP" "$hcap" "$PF" "$STAGE/.out" || prc=$?
   charge "$STAGE/.out" "$(t_min)" "$PLAG"
   guard_end "planner $PLAG" || finish "andon: tamper by the planner" 5
   for f in "$PSTAGE"/*.md; do [ -f "$f" ] && cp "$f" "$STAGE/"; done
@@ -1091,6 +1172,11 @@ NONE of these reached the night branch. Attack the premise the last round shared
     trail plan "discarded planner edits to its snapshot" "the planner may only write cards" "$STAGE" discarded
   git -C "$NIGHT_WT" worktree remove --force "$PSNAP" >/dev/null 2>&1 || rm -rf "${PSNAP:?}" 2>/dev/null || true
   git -C "$NIGHT_WT" worktree prune >/dev/null 2>&1 || true
+  if boxed "$hcap" "$HELPER_MIN" "$prc" "$STAGE/.out" && ! ls "$STAGE"/*.md >/dev/null 2>&1; then
+    echo $(( R - 1 )) > "$ROUND_FILE"
+    trail plan "stopped the planner" "the time limit of this run; the round is not counted" "$STAGE/.out" timebox
+    return 6
+  fi
   if throttled "$STAGE/.out" "$prc" && ! ls "$STAGE"/*.md >/dev/null 2>&1; then
     echo $(( R - 1 )) > "$ROUND_FILE"
     bench "$PLAG" "$STAGE/.out" "the planner's CLI is out of quota or throttled"
@@ -1166,11 +1252,11 @@ round_progressed() { # did any card from the last round reach the night branch?
 # (integrate), and the morning can merge up to the milestone and leave the rest.
 milestone() {
   mc=$(git -C "$NIGHT_WT" rev-parse HEAD)
-  echo "$mc" > "$MILESTONE_F"
+  printf '%s\n%s\n' "$mc" "$DONE_CMD" > "$MILESTONE_F"
   git -C "$REPO" update-ref "refs/apsolut/goal-met/$NIGHT_ID" "$mc" 2>/dev/null || true
   tick "GOAL MET at $(printf '%.7s' "$mc") — kept as refs/apsolut/goal-met/$NIGHT_ID; mode $MODE: the night goes on"
-  notify "GOAL MET on $NIGHT_BR — mode $MODE: the night goes on until stop_time"
-  trail goal "goal met: the milestone" "mode $MODE works past the finish check, until stop_time" "refs/apsolut/goal-met/$NIGHT_ID @ $(printf '%.7s' "$mc")" milestone
+  notify "GOAL MET on $NIGHT_BR — mode $MODE: the night goes on $UNTIL"
+  trail goal "goal met: the milestone" "mode $MODE works past the finish check, $UNTIL" "refs/apsolut/goal-met/$NIGHT_ID @ $(printf '%.7s' "$mc")" milestone
 }
 # A checkpoint is a ref on the night branch, written each time the board runs dry:
 # one batch of cards has landed and the finish check has just been run. It needs no
@@ -1244,9 +1330,9 @@ $(head -60 "$RDIR/$rfile")"
 # when it has an observation with a source link. The first round looks at the product
 # choices the goal leaves open; later rounds answer what the explorer asked for.
 research_round() { # 0 = done (or nothing to do), 4 = the researcher was set aside, 5 = no researcher is up
-  [ "$MODE" = free ] && [ -n "$RESEARCHERS" ] || return 0
+  [ "$MODE" = free ] && [ -n "$RESEARCHERS" ] && room || return 0
   RR=$(( $(num_or "$(cat "$RROUND_FILE" 2>/dev/null || echo 0)" 0) + 1 ))
-  [ "$RR" -le "$MAX_RROUNDS" ] || return 0
+  [ "$RR" -le $(( $(rbase 3) + MAX_RROUNDS )) ] || return 0
   if [ "$RR" -gt 1 ] && [ ! -s "$RREQ" ]; then return 0; fi
   RAG=$(pick_agent "$RESEARCHERS" || true)
   [ -n "$RAG" ] || return 5
@@ -1260,9 +1346,14 @@ research_round() { # 0 = done (or nothing to do), 4 = the researcher was set asi
   pv AGENT "$RAG"; pv GOAL "$(goal_text)"; pv STAGE "$OUTD/research"; pv ASKS "$rasks"; pv HAVE "$(research_index)"
   p_render researcher "$RSTG/.prompt.md"
   guard_begin; tick "research round $RR ($RAG)"
-  rrc=0; run_cli "$RAG" "$RTMP" "$HELPER_MIN" "$RSTG/.prompt.md" "$RSTG/.out" || rrc=$?
+  hcap=$(cap "$HELPER_MIN"); rrc=0; run_cli "$RAG" "$RTMP" "$hcap" "$RSTG/.prompt.md" "$RSTG/.out" || rrc=$?
   charge "$RSTG/.out" "$(t_min)" "$RAG"
   guard_end "researcher $RAG" || finish "andon: tamper by the researcher" 5
+  if boxed "$hcap" "$HELPER_MIN" "$rrc" "$RSTG/.out" && ! ls "$RSTAGE"/*.md >/dev/null 2>&1; then
+    echo $(( RR - 1 )) > "$RROUND_FILE"; rm -rf "$RTMP" 2>/dev/null || true
+    trail research "stopped the researcher" "the time limit of this run; what was asked is kept" "$RSTG/.out" timebox
+    return 0
+  fi
   : > "$RREQ"
   rgot=0
   for f in "$RSTAGE"/*.md; do
@@ -1292,11 +1383,12 @@ research_round() { # 0 = done (or nothing to do), 4 = the researcher was set asi
   return 0
 }
 XROUND_FILE="$WS/runs/.explore-rounds-$DATE"
-explore_round() { # 0 = cards accepted, 2 = nothing usable, 3 = rounds used up, 4 = the explorer was set aside (round not counted), 5 = no explorer is up
+explore_round() { # 0 = cards accepted, 2 = nothing usable, 3 = rounds used up, 4 = the explorer was set aside (round not counted), 5 = no explorer is up, 6 = no time left for it (--for; round not counted)
+  room || return 6
   XAG=$(pick_agent "$EXPLORERS" || true)
   [ -n "$XAG" ] || return 5
   XR=$(( $(num_or "$(cat "$XROUND_FILE" 2>/dev/null || echo 0)" 0) + 1 ))
-  [ "$XR" -le "$MAX_XROUNDS" ] || return 3
+  [ "$XR" -le $(( $(rbase 2) + MAX_XROUNDS )) ] || return 3
   echo "$XR" > "$XROUND_FILE"
   STAGE="$WS/runs/explore-$DATE-r$XR"; mkdir -p "$STAGE"
   if [ "$MODE" = free ]; then
@@ -1324,7 +1416,7 @@ explore_round() { # 0 = cards accepted, 2 = nothing usable, 3 = rounds used up, 
   pv MAX_CARDS "$MAX_CARDS"; pv STAGE "$PSTAGE"; pv NEXT_ID "X$(date +%m%d)r$XR-1"
   PF="$STAGE/.prompt.md"; p_render explorer "$PF"
   guard_begin; tick "explorer round $XR ($XAG)"
-  prc=0; run_cli "$XAG" "$PSNAP" "$HELPER_MIN" "$PF" "$STAGE/.out" || prc=$?
+  hcap=$(cap "$HELPER_MIN"); prc=0; run_cli "$XAG" "$PSNAP" "$hcap" "$PF" "$STAGE/.out" || prc=$?
   charge "$STAGE/.out" "$(t_min)" "$XAG"
   guard_end "explorer $XAG" || finish "andon: tamper by the explorer" 5
   for f in "$PSTAGE"/*.md; do [ -f "$f" ] && cp "$f" "$STAGE/"; done
@@ -1332,6 +1424,11 @@ explore_round() { # 0 = cards accepted, 2 = nothing usable, 3 = rounds used up, 
     trail explore "discarded explorer edits to its snapshot" "the explorer may only write cards" "$STAGE" discarded
   git -C "$NIGHT_WT" worktree remove --force "$PSNAP" >/dev/null 2>&1 || rm -rf "${PSNAP:?}" 2>/dev/null || true
   git -C "$NIGHT_WT" worktree prune >/dev/null 2>&1 || true
+  if boxed "$hcap" "$HELPER_MIN" "$prc" "$STAGE/.out" && ! ls "$STAGE"/*.md >/dev/null 2>&1; then
+    echo $(( XR - 1 )) > "$XROUND_FILE"
+    trail explore "stopped the explorer" "the time limit of this run; the round is not counted" "$STAGE/.out" timebox
+    return 6
+  fi
   if throttled "$STAGE/.out" "$prc" && ! ls "$STAGE"/*.md >/dev/null 2>&1; then
     echo $(( XR - 1 )) > "$XROUND_FILE"
     bench "$XAG" "$STAGE/.out" "the explorer's CLI is out of quota or throttled"
@@ -1435,8 +1532,8 @@ finish() { # $1 reason, $2 exit code
       echo
       echo "- goal: $(gcfg goal)"
       echo "- finish predicate: \`$DONE_CMD\` — last result below"
-      echo "- plan rounds used: $(cat "$ROUND_FILE" 2>/dev/null || echo 0) / $MAX_ROUNDS"
-      [ "$MODE" = default ] || echo "- mode: $MODE — explorer rounds used: $(cat "$XROUND_FILE" 2>/dev/null || echo 0) / $MAX_XROUNDS"
+      echo "- plan rounds used: $(( $(num_or "$(cat "$ROUND_FILE" 2>/dev/null)" 0) - $(rbase 1) )) / $MAX_ROUNDS"
+      [ "$MODE" = default ] || echo "- mode: $MODE — explorer rounds used: $(( $(num_or "$(cat "$XROUND_FILE" 2>/dev/null)" 0) - $(rbase 2) )) / $MAX_XROUNDS"
       if past_goal; then echo "- the finish check first passed at \`$(printf '%.7s' "$(cat "$MILESTONE_F")")\` (\`refs/apsolut/goal-met/$NIGHT_ID\`); what landed after it is under \"Beyond the goal\""; fi
       [ -n "$NIGHT_BR" ] && echo "- night branch: \`$NIGHT_BR\` (+$(git -C "$REPO" rev-list --count "HEAD..$NIGHT_BR" 2>/dev/null || echo 0) commits) — land it with \`sh .apsolut-agents/scripts/worktree.sh done $NIGHT_ID --merge\`"
       echo
@@ -1536,6 +1633,10 @@ finish() { # $1 reason, $2 exit code
   # Only the last lane standing runs it: it then sees the whole night, and two lanes
   # never write the same review files at once.
   REVIEWER=$(pick_agent "$REVIEWERS" || true)
+  if [ -n "$REVIEWER" ] && [ "$others" = no ] && ! room; then
+    printf '\n## Attention\nNot reviewed: the time limit (%s) left no time for the reviewer. The trail and the diff are yours to read.\n' "$FOR_TXT" >> "$REPORT"
+    REVIEWER=""
+  fi
   if [ -n "$REVIEWER" ] && [ "$others" = no ] && ! over_budget && [ -s "$WS/runs/trail-$DATE.tsv" ]; then
     AP="$WS/runs/night-$DATE-attention.md"; rm -f "$AP"
     p_begin
@@ -1553,7 +1654,7 @@ finish() { # $1 reason, $2 exit code
     p_render review "$WS/runs/.review-$DATE.prompt"
     st0=$(tree_state "$RD"); at=$(git -C "$RD" rev-parse HEAD 2>/dev/null || true)
     guard_begin
-    rrc=0; run_cli "$REVIEWER" "$RD" "$HELPER_MIN" "$WS/runs/.review-$DATE.prompt" "$WS/runs/.review-$DATE.out" || rrc=$?
+    rrc=0; run_cli "$REVIEWER" "$RD" "$(cap "$HELPER_MIN")" "$WS/runs/.review-$DATE.prompt" "$WS/runs/.review-$DATE.out" || rrc=$?
     charge "$WS/runs/.review-$DATE.out" "$(t_min)" "$REVIEWER"
     guard_end "reviewer $REVIEWER" || true
     if throttled "$WS/runs/.review-$DATE.out" "$rrc"; then bench "$REVIEWER" "$WS/runs/.review-$DATE.out" "the reviewer's CLI is out of quota or throttled"; fi
@@ -1621,8 +1722,8 @@ red() {
   BY=task
 }
 
-echo "runner[$AGENT]: timeout=${TIMEOUT_MIN}m attempts=$MAX_ATTEMPTS breaker=$MAX_FAILS budget=$BUDGET_TXT stop=$STOP goal=$GOAL_MODE verifier=${VERIFIERS:-none}"
-tick "night start (budget $BUDGET_TXT, stop $STOP, goal mode $GOAL_MODE$( [ "$MODE" != default ] && echo ", mode $MODE" ))"
+echo "runner[$AGENT]: timeout=${TIMEOUT_MIN}m attempts=$MAX_ATTEMPTS breaker=$MAX_FAILS budget=$BUDGET_TXT ${FOR_TXT:+for=$FOR_TXT }stop=$STOP goal=$GOAL_MODE verifier=${VERIFIERS:-none}"
+tick "night start (budget $BUDGET_TXT, $(if [ "$FOR_MIN" -gt 0 ]; then echo "for $FOR_TXT"; else echo "stop $STOP"; fi), goal mode $GOAL_MODE$( [ "$MODE" != default ] && echo ", mode $MODE" ))"
 trail start "started the lane" "goal mode $GOAL_MODE, mode $MODE, verifier ${VERIFIERS:-none}, advisor ${ADVISORS:-none}" "pid $$" "budget $BUDGET_TXT"
 # --- waiting on a human (v0.13) ----------------------------------------------------
 # Two things a card cannot fix and a retry cannot fix: the key that signs commits is
@@ -1665,12 +1766,16 @@ park() { # $1 reason; the rest = a command that succeeds once a human has fixed 
   tick "PARKED, waiting on a human: $pkwhy"
   notify "lane parked, waiting on a human: $pkwhy"
   trail lane "parked the lane" "$pkwhy" "" parked
-  if [ "$ONCE" = yes ] || [ "$HUMAN_WAIT" -le 0 ]; then finish "waiting on a human: $pkwhy" 7; fi
+  if [ "$ONCE" = yes ] || [ "$HUMAN_WAIT" -le 0 ] || ! room; then finish "waiting on a human: $pkwhy" 7; fi
   pkw=0
   while :; do
-    nap "$PARK_POLL"; pkw=$(( pkw + PARK_POLL ))
+    pkn=$PARK_POLL
+    if [ "$FOR_MIN" -gt 0 ]; then   # never sleep past the limit
+      pkl=$(( DEADLINE - $(date +%s) )); [ "$pkl" -ge "$pkn" ] || pkn=$pkl; [ "$pkn" -ge 1 ] || pkn=1
+    fi
+    nap "$pkn"; pkw=$(( pkw + pkn ))
     [ -f "$WS/ANDON" ] && finish "andon: $(sed -n 's/^reason: //p' "$WS/ANDON")" 5
-    if [ "$ARMED" = yes ] && in_stop_window; then finish "waiting on a human: $pkwhy" 7; fi
+    if time_over; then finish "waiting on a human: $pkwhy" 7; fi
     if "$@"; then
       tick "resumed after $(( pkw / 60 ))m: no longer waiting on a human"
       trail lane "resumed the lane" "cleared: $pkwhy" "" resumed
@@ -1696,13 +1801,14 @@ quota_wait() { # $1 role, $2 its agent list → 0 once an agent is up again; 1 =
     return 1
   fi
   if [ "$ONCE" = yes ] || [ "$QUOTA_WAIT" -le 0 ] || [ "$qmin" -gt "$QUOTA_WAIT" ]; then return 1; fi
+  if ! room $(( qb - qn )); then QREASON="$QREASON, too late for this run's time limit ($FOR_TXT)"; return 1; fi
   tick "PARKED, waiting on quota: $QWHY"
   notify "lane parked, waiting on quota: $QWHY"
   trail lane "parked the lane" "waiting on quota: $QWHY" "" parked
   qw0=$(date +%s)
   while :; do
     [ -f "$WS/ANDON" ] && finish "andon: $(sed -n 's/^reason: //p' "$WS/ANDON")" 5
-    if [ "$ARMED" = yes ] && in_stop_window; then QREASON="$QREASON (stop_time came first)"; return 1; fi
+    if time_over; then QREASON="$QREASON ($(if [ "$FOR_MIN" -gt 0 ]; then echo "the time limit"; else echo stop_time; fi) came first)"; return 1; fi
     pick_agent "$2" >/dev/null && break
     qs=$(( qb - $(date +%s) )); [ "$qs" -le "$PARK_POLL" ] || qs=$PARK_POLL; [ "$qs" -ge 1 ] || qs=1
     nap "$qs"
@@ -1737,7 +1843,10 @@ VBLOCKS=0
 while :; do
   [ -f "$WS/ANDON" ] && finish "andon: $(sed -n 's/^reason: //p' "$WS/ANDON")" 5
   [ "$ONCE" = yes ] && [ "$DID_ONE" = yes ] && finish "once: one card through the pipeline" 0
-  if [ "$ARMED" = no ]; then in_stop_window || ARMED=yes
+  # --for has no check here: an empty board still gets its finish check, which costs no
+  # model, and everything that does asks room() first
+  if [ "$FOR_MIN" -gt 0 ]; then :
+  elif [ "$ARMED" = no ]; then in_stop_window || ARMED=yes
   elif in_stop_window; then finish "stop_time" 0; fi
   over_budget && { notify "BUDGET CAP hit (\$$(spent))"; finish "budget" 3; }
   [ "$FAILS" -ge "$MAX_FAILS" ] && { notify "CIRCUIT BREAKER: $FAILS consecutive failures"; finish "breaker" 2; }
@@ -1752,7 +1861,8 @@ while :; do
         tick "idle — another lane is still working"
         while { cards_busy || live_claim "$WS/claims/.planning"; } && ! pick_ready >/dev/null; do
           [ -f "$WS/ANDON" ] && break
-          if [ "$ARMED" = yes ] && in_stop_window; then break; fi
+          room || finish "$BOX_END" 0
+          if time_over; then break; fi
           nap "$LANE_POLL"
         done
         continue
@@ -1782,6 +1892,7 @@ while :; do
           2) [ "$XNOPROG" -ge 2 ] && finish "goal met; the explorer found nothing more worth doing" 0 ;;
           3) finish "goal met; explorer rounds used up ($MAX_XROUNDS)" 0 ;;
           5) quota_wait explorer "$EXPLORERS" || finish "goal met; then $QREASON" 0 ;;
+          6) finish "goal met; then the $BOX_END" 0 ;;
         esac
         # 0: new cards. 4: the explorer was set aside, the next pass takes the next name
         continue
@@ -1802,6 +1913,7 @@ while :; do
         3) finish "plan rounds exhausted ($MAX_ROUNDS) — goal not met" 6 ;;
         # nobody on the list is up: wait for quota when that can help, else end
         5) quota_wait planner "$PLANNERS" || finish "$QREASON" 7 ;;
+        6) finish "$BOX_END" 0 ;;
       esac
       # 0: new cards. 4: the planner was set aside, the next pass takes the next name
       continue
@@ -1810,6 +1922,7 @@ while :; do
     tick "idle — no ready cards"; nap "$POLL"; continue
   fi
 
+  room || finish "$BOX_END" 0
   take_dir "$WS/claims/$ID" || { sleep 5; continue; }
   CURRENT_ID=$ID
   CARD="$WS/work/$ID.md"
@@ -1933,6 +2046,14 @@ while :; do
     fi
     [ "$CRASHES" -eq 0 ] || CUTOFF="$CUTOFF It did not stop on purpose: if this card needs a command that can take the machine or its parent process down, do not run it that way again."
   fi
+  # A card left over from a night that was turned down still stands on that night's tip, and
+  # its merge would bring the rejected work back. Such a HEAD belongs to another night, so
+  # the card has nothing of its own. Any other commits, and edits, may be a person's: they stay.
+  if [ -n "$NIGHT_BR" ] && ! tracked_dirty "$WT" && ! git -C "$WT" merge-base --is-ancestor HEAD "$NIGHT_BR" 2>/dev/null \
+     && [ -n "$(git -C "$REPO" for-each-ref --contains "$(git -C "$WT" rev-parse HEAD)" refs/heads/agent/night 'refs/apsolut/attempts/NIGHT-*' 2>/dev/null)" ]; then
+    git -C "$WT" reset --hard -q "$NIGHT_BR"
+    tick "$ID stood on the branch of another night: it starts from tonight's"
+  fi
   # goal mode: every attempt starts from the current night tip. A retry after a
   # merge conflict, or a card whose dependency landed meanwhile, builds on what is
   # integrated now. (After a red reset the card branch has no commits of its own,
@@ -1992,13 +2113,13 @@ while :; do
 
   # advisor checkpoint ("stuck"): a different model reads the failure before the retry
   ADVICE=""; ADVISOR=$(pick_agent "$ADVISORS" || true)
-  if [ -f "$PREVFAIL" ] && [ -n "$ADVISOR" ]; then
+  if [ -f "$PREVFAIL" ] && [ -n "$ADVISOR" ] && room; then
     AP="$HO/$ID-advice$N.md"; rm -f "$AP"; APW=$(out_path "$WT" advice.md)
     p_begin; pv AGENT "$ADVISOR"; pv ID "$ID"; pv WT "$WT"; pvf CARD "$CARDSNAP"
     pv PREVFAIL "$(head -150 "$PREVFAIL")"; pv ADVICE_PATH "$APW"
     p_render advisor "$WS/runs/$ID-advice$N.prompt"
     st0=$(tree_state "$WT"); guard_begin
-    arc=0; run_cli "$ADVISOR" "$WT" "$HELPER_MIN" "$WS/runs/$ID-advice$N.prompt" "$WS/runs/$ID-advice$N.out" || arc=$?
+    hcap=$(cap "$HELPER_MIN"); arc=0; run_cli "$ADVISOR" "$WT" "$hcap" "$WS/runs/$ID-advice$N.prompt" "$WS/runs/$ID-advice$N.out" || arc=$?
     charge "$WS/runs/$ID-advice$N.out" "$(t_min)" "$ADVISOR"
     guard_end "advisor $ADVISOR" || finish "andon: tamper by the advisor" 5
     # advice is optional: a throttled advisor is set aside, and the retry goes on without it
@@ -2007,7 +2128,7 @@ while :; do
     tree_moved "$WT" "$st0" && restore_tree "$WT" "$PRE" "$WS/runs/$ID-advice$N.stray.diff"
     # failed with nothing to show: a CLI that is dead is not asked again at every retry
     case "$arc" in 0|124|137) ;; *)
-      if [ ! -s "$AP" ] && agent_up "$ADVISOR" && ! probe_role "$ADVISOR"; then mark_down "$ADVISOR" 0 "the advisor's CLI $PROBE_WHY"; fi ;;
+      if [ ! -s "$AP" ] && agent_up "$ADVISOR" && ! boxed "$hcap" "$HELPER_MIN" "$arc" "$WS/runs/$ID-advice$N.out" && ! probe_role "$ADVISOR"; then mark_down "$ADVISOR" 0 "the advisor's CLI $PROBE_WHY"; fi ;;
     esac
     if [ -s "$AP" ]; then
       ADVICE=$(head -60 "$AP")
@@ -2022,10 +2143,13 @@ while :; do
     fi
   fi
 
+  # setup, green, check: and the advisor may have used up the time
+  if ! room; then fm_set "$CARD" status waiting; release; finish "$BOX_END" 0; fi
+  WCAP=$(cap "$CB")
   HFW=$(out_path "$WT" handoff.md)
   p_begin
   pv AGENT "$AGENT"; pv WT "$WT"; pv BRANCH "$BR"; pv GOAL "$(goal_text)"; pv GREEN "$GREEN"
-  pv HANDOFF_PATH "$HFW"; pvf CARD "$CARDSNAP"
+  pv HANDOFF_PATH "$HFW"; pvf CARD "$CARDSNAP"; pv MINUTES "$WCAP"
   pv CHECK "${CHK:-(none on this card: name and write the failing test yourself)}"
   dd=$(deps_digest "$CARDSNAP")
   if [ -n "$dd" ]; then
@@ -2043,15 +2167,27 @@ while :; do
   pv REFS "$(refs_block "$CARDSNAP")"
   p_render worker "$WS/runs/$ID-attempt$N.prompt"
 
-  tick "start $ID attempt $N (cap ${CB}m)"
+  tick "start $ID attempt $N (cap ${WCAP}m)"
   trail claim "started $ID attempt $N" "$(fm_get "$CARD" title)" "$BR @ $(printf '%.7s' "$PRE")" running
   guard_begin
-  RC=0; run_cli "$AGENT" "$WT" "$CB" "$WS/runs/$ID-attempt$N.prompt" "$OUT" || RC=$?
+  RC=0; run_cli "$AGENT" "$WT" "$WCAP" "$WS/runs/$ID-attempt$N.prompt" "$OUT" || RC=$?
   guard_end "worker $AGENT on $ID" || { RC=96; fm_set "$CARD" status blocked; finish "andon: tamper by the worker on $ID" 5; }
   charge "$OUT" "$(t_min)" "$AGENT"
   collect "$HFW" "$HF"
 
   drop_index_lock "$WT"
+
+  # The run's own limit cut this call short: that says nothing about the card. The start
+  # marker stays, marked as stopped on purpose, so the next start keeps the work under a
+  # ref, resets, and tells the worker where it is. Start time 0: this call is booked already.
+  if boxed "$WCAP" "$CB" "$RC" "$OUT"; then
+    printf '%s %s %s 0\nstopped\n' "$PRE" "$CRASHES" "$DATE" > "$PJ"
+    fm_set "$CARD" status waiting
+    rm -rf "${WS:?}/claims/$ID"; CURRENT_ID=""
+    tick "stopped $ID at the time limit — not an attempt; the next start keeps what it did"
+    trail card "stopped $ID" "the time limit of this run, not the card's: no attempt is charged" "runs/$(basename "$OUT")" timebox
+    finish "$BOX_END" 0
+  fi
 
   if throttled "$OUT" "$RC"; then
     wqs=$(reset_secs "$OUT")
@@ -2075,6 +2211,7 @@ while :; do
       salvage_reset "backoff-$bo"
       fm_set "$CARD" status waiting
       release; DID_ONE=no   # --once means one card with an outcome, not one backoff
+      room 900 || finish "waiting on quota: the $AGENT CLI is throttled, and the next try comes too late for this run's time limit ($FOR_TXT)" 7
       nap 900; continue
     fi
     echo "runner: provider throttled $bo times on this card tonight — counting it as a failed attempt" >> "$OUT"

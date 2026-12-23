@@ -5,7 +5,25 @@ upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
 ## Unreleased
 
+### Added
+- **`--for <duration>`: a run with a time limit**, by day or by night (`runner.sh claude
+  --for 90m`, also `45`, `2h`, `1h30m`; `nightshift.sh` takes it too). It takes the place of
+  `stop_time` and ends early when nothing is left to do. A card the limit cuts off is not
+  charged an attempt, and the next run tells the worker where the unfinished work is. A
+  card that is already green is still judged and merged, so a run can end a little later.
+- The worker's prompt says how many minutes the call has.
+
 ### Fixed
+- **Starting again on the same day after `done --reject` on the night crashed the runner.**
+  The night now starts over from `HEAD`, and the rejected branch is kept under a ref.
+- **Rejected work could come back.** A card left over from a rejected night still stood on
+  that night's branch, and its merge brought the rejected commits into the next night.
+- **A fix on the default branch did not reach a night that had landed nothing.** After a
+  broken `green_cmd` was repaired, every restart that day failed the same way.
+- **A second run on the same day inherited too much from the first:** used-up plan rounds,
+  the milestone of an earlier `done_cmd`, a `STUCK` that was answered, and a leftover merge
+  journal that could roll the new night branch back to an old commit. It also overwrote the
+  first report, which is now kept as `reports/<date>-prev1.md`.
 - **A second lane planned again over a full board.** A lane that waited while another one
   planned went straight on to plan a round of its own, with ready cards on the board. Seen
   three times in one real night. Now it looks at the board again first, and a goal-mode lane

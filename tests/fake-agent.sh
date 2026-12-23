@@ -20,6 +20,9 @@
 #   budget-stop: yes     stop like claude at --max-budget-usd (is_error, exit 1)
 #   cancelled: yes       stop like grok on a denied tool (stopReason cancelled, exit 0)
 #   print-timeout: yes   stop like agy at --print-timeout (finished_reason, exit 3)
+#   cut-once: yes        do half of it, then stop itself like agy; done right once told of the cut
+#   hang-once: yes       the same, but hang until the runner's cap kills it
+#   sleep-until: <epoch> finish the work, but not before then
 #   logout: yes          the worker's CLI loses its login (once), probe included
 #   verifier-logout: yes the verifier's CLI loses its login (once)
 #   verifier-crash: yes  the verifier's CLI exits 1 with no verdict, login intact
@@ -28,7 +31,8 @@
 # A "login" is the absence of the file named by $FAKE_LOGOUT: while it exists every
 # call, the probe included, fails like a signed-out CLI.
 # The probe is the runner's: "Read the file probe.txt …" → the word in that file.
-# and the goal steers the planner: "stuck-please" → STUCK.md.
+# and the goal steers the planner: "stuck-please" → STUCK.md, "planner-cut" → it stops
+# itself at its time cap with nothing written.
 set -eu
 if [ $# -ge 1 ]; then P=$1; else P=$(cat); fi
 case "$P" in "Your complete instructions are in the file "*)
@@ -88,7 +92,12 @@ if [ -n "${FAKE_QUOTA:-}" ]; then
       fi ;;
     # "worker-quota: yes": the worker's own call runs it dry (once)
     *"working alone and headless"*)
-      if printf '%s\n' "$P" | grep -q '^worker-quota: yes' && [ ! -f "$FAKE_QUOTA.done" ]; then : > "$FAKE_QUOTA.done"; : > "$FAKE_QUOTA"; fi ;;
+      if printf '%s\n' "$P" | grep -q '^worker-quota: yes' && [ ! -f "$FAKE_QUOTA.done" ]; then
+        : > "$FAKE_QUOTA.done"
+        # "worker-quota-secs: <n>": back n seconds later
+        qs=$(printf '%s\n' "$P" | sed -n 's/^worker-quota-secs: //p' | head -1)
+        if [ -n "$qs" ]; then echo $(( $(date +%s) + qs )) > "$FAKE_QUOTA"; else : > "$FAKE_QUOTA"; fi
+      fi ;;
   esac
   if [ -f "$FAKE_QUOTA" ]; then
     back=$(cat "$FAKE_QUOTA"); now=$(date +%s)
@@ -241,6 +250,7 @@ EOF
     printf 'The goal needs a product decision: which colour.\nWould unblock: the human picks one.\n' > "$stage/STUCK.md"
     echo '{"total_cost_usd": 0.01}'; exit 0
   fi
+  if has planner-cut; then echo '{"status":"ERROR","response":"","finished_reason":"print_timeout"}'; exit 3; fi
   if [ ! -f b.txt ]; then
     cat > "$stage/$next.md" <<EOF
 ---
@@ -296,6 +306,13 @@ EOF
   if has "print-timeout: yes"; then
     echo '{"status":"ERROR","response":"","finished_reason":"print_timeout"}'; exit 3
   fi
+  if { has "cut-once: yes" || has "hang-once: yes"; } && ! has "AN EARLIER ATTEMPT WAS CUT OFF"; then
+    echo half > half.txt; git add half.txt; git commit -qm "half of it"; echo loose > loose.txt
+    if has "hang-once: yes"; then exec sleep 600; fi
+    echo '{"total_cost_usd":0.05,"finished_reason":"print_timeout"}'; exit 3
+  fi
+  su=$(printf '%s\n' "$P" | sed -n 's/^sleep-until: //p' | head -1)
+  if [ -n "$su" ]; then while [ "$(date +%s)" -lt "$su" ]; do sleep 1; done; fi
   if has "blocked: yes"; then
     printf '## Status\nblocked\n\n## Notes\n- needs a credential nobody gave me\n' > "$hf"; exit 0
   fi
