@@ -746,7 +746,7 @@ hang-once: yes"
 S0=$(date +%s); run --for=1m; S1=$(( $(date +%s) - S0 ))
 check "the hanging call is killed at the limit" '[ "$RC" -eq 0 ] && [ "$S1" -ge 55 ] && [ "$S1" -lt 180 ] && grep -q "reason: time limit (1m)" "$W/reports/$(D).md" && [ "$(cst T-01)" = waiting ] && [ ! -e "$W/runs/.attempts-$(D)-T-01" ]'
 check "no reviewer is started after the limit, and the report says so" 'grep -q "^Not reviewed: the time limit (1m)" "$W/reports/$(D).md" && [ ! -e "$W/runs/.review-$(D).out" ]'
-setup "a.txt exists" 'test -f a.txt'
+setup "a.txt exists" 'test -f a.txt' "setup_cmd: sleep 5"
 card T-01 "make: a.txt
 sleep-until: $(( $(date +%s) + 63 ))"
 run --for=1m
