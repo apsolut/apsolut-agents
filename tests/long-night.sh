@@ -434,4 +434,16 @@ check "the diff command in the report works" 'c=$(sed -n "s/^- T-01 .*\`git diff
 check "the trail has it as a warning" 'grep "T-01 took lines out" "$(TR)" | grep -q warning'
 fi
 
-suite_end long-night 121
+if want L25; then
+echo "[L25] a verifier that exits 0 on a limit and says so only in its JSON is out of quota, not broken"
+setup "a.txt and c.txt exist" 'test -f a.txt \&\& test -f c.txt' "quota_wait_minutes: 0"
+hb "s|^cmd_fakev: .*|cmd_fakev: FAKE_QUOTA_EXIT0=1 FAKE_QUOTA=$T/quota sh $FAKE|"
+card T-01 "make: a.txt
+verifier-quota: yes"
+card T-02 "make: c.txt"
+run
+check "exit 7 (waiting on quota), no Andon" '[ "$RC" -eq 7 ] && grep -q "reason: waiting on quota: no verifier agent has quota left" "$(RP)" && [ ! -f "$W/ANDON" ]'
+check "the green card goes back with its attempt, not marked as judged" 'grep -q "^status: waiting" "$W/work/T-01.md" && ! grep -q "^verified: blocked" "$W/work/T-01.md" && [ "$(cat "$W/runs/.attempts-$(D)-T-01")" = 0 ]'
+fi
+
+suite_end long-night 123

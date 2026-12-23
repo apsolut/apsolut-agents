@@ -3,6 +3,37 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## Unreleased
+
+### Fixed
+- **A second lane planned again over a full board.** A lane that waited while another one
+  planned went straight on to plan a round of its own, with ready cards on the board. Seen
+  three times in one real night. Now it looks at the board again first, and a goal-mode lane
+  started with `--drain` stays while another lane still works or plans.
+- **The plateau rule miscounted.** Each lane kept its own count, so several lanes together
+  went on too long, and a lane's planner was not told what another lane's round came to. A
+  planner that ran out of quota had one failed round counted twice, which ended the night
+  before the next planner on the list was asked.
+- **A verifier that hit a limit but exited 0 stopped the night.** Two such cards raised the
+  Andon. It is now set aside like any other CLI that is out of quota.
+- **A `#` inside quotes cut off a card's `check:`.** `grep -q "# Title" f` works now. Where a
+  space comes before the `#` inside quotes, the card is refused with that reason before a
+  model runs; it used to cost every attempt.
+- A card refused at the start (no test named, or a check the shell cannot read) is always
+  listed in the night report. An Andon after midnight goes into the trail of its own night.
+- **A killed `delegate.sh` left its helper running, and `stop` missed `green_cmd`.** Stopping
+  the supervisor freed the card while its helper went on working in the worktree, and
+  `delegate.sh stop` during `green_cmd` left the check running. Both now stop the child
+  before the card goes back to `waiting`.
+- **`delegate.sh` and `worktree.sh done --merge` ran `green_cmd` with no time limit.** Both
+  now enforce `check_timeout_minutes` (30 by default) and report a timeout apart from a
+  failed check. `delegate.sh` also bounds salvage commits by `git_timeout_seconds` and
+  refuses `--budget 0` or a fraction before touching the card.
+
+### Changed
+- In goal mode a card that a person holds as `writing`, with no lane or helper behind it, no
+  longer keeps the night from planning.
+
 ## v0.19.2 — 2026-12-22
 
 ### Fixed

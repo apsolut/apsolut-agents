@@ -44,8 +44,10 @@ take_dir() { mkdir "$1" 2>/dev/null && ( set -C; echo $$ > "$1/pid" ) 2>/dev/nul
 
 cfg() { [ -f "$HB" ] && sed -n "s/^$1:[[:space:]]*//p" "$HB" | head -1 | tr -d '\r' || true; }
 num_or() { case "$1" in ''|*[!0-9.]*|*.*.*) echo "$2";; *) echo "$1";; esac; }
+pos_int_or() { case "$1" in ''|*[!0-9]*) echo "$2";; *) if [ "$1" -gt 0 ]; then echo "$1"; else echo "$2"; fi;; esac; }
+has_gnu_timeout() { timeout -k 1 5 sh -c : >/dev/null 2>&1; }
 fm_get() { awk -v k="$2" 'NR==1&&$0~/^---\r?$/{f=1;next} f&&$0~/^---\r?$/{exit}
-  f&&index($0,k":")==1{sub("^" k ":[ \t]*","");sub("[ \t]*#.*$","");sub(/\r$/,"");print;exit}' "$1"; }
+  f&&index($0,k":")==1{s=substr($0,length(k)+2);sub(/\r$/,"",s);sub(/(^|[ \t])[ \t]*#.*$/,"",s);gsub(/^[ \t]+|[ \t]+$/,"",s);print s;exit}' "$1"; }
 # yes when the card has a "## Goal" that is empty or still the template's own words
 goal_blank() { awk '/^## /{g=($0 ~ /^## Goal[ \t\r]*$/); if(g) h=1; next}
   g{sub(/\r$/,""); if ($0 ~ /[^ \t]/ && $0 !~ /^<what "done" means/) t=1} END{exit !(h && !t)}' "$1"; }
@@ -73,7 +75,9 @@ add_spend() { # the same function as in runner.sh: lanes and helpers share the l
 MAXDEPTH=$(num_or "$(cfg delegate_max_depth)" 1)
 MAXCONC=$(num_or "$(cfg delegate_max_concurrent)" 2)
 MAXROUNDS=$(num_or "$(cfg delegate_max_rounds)" 4)
-TIMEOUT_MIN=$(num_or "$(cfg delegate_timeout_minutes)" "$(num_or "$(cfg card_timeout_minutes)" 45)")
+TIMEOUT_MIN=$(pos_int_or "$(cfg delegate_timeout_minutes)" "$(pos_int_or "$(cfg card_timeout_minutes)" 45)")
+CHECK_MIN=$(pos_int_or "$(cfg check_timeout_minutes)" 30)
+GIT_MAX=$(pos_int_or "$(cfg git_timeout_seconds)" 300)
 # the daily spend cap is optional and off by default: delegate_budget_usd, else
 # night_budget_usd; empty, absent or 0 = no cap
 BUDGET=$(num_or "$(cfg delegate_budget_usd)" "$(num_or "$(cfg night_budget_usd)" 0)")
@@ -166,14 +170,18 @@ stop)
   : > "$c/stopped"
   AP=$(cat "$c/agent.pid" 2>/dev/null || echo '')
   PP=$(cat "$c/pid" 2>/dev/null || echo '')
-  for p in $AP $PP; do
-    if kill -0 "$p" 2>/dev/null; then
-      kill -TERM "$p" 2>/dev/null || true
-      sleep 2
-      kill -0 "$p" 2>/dev/null && kill -KILL "$p" 2>/dev/null || true
-      echo "killed pid $p"
-    fi
-  done
+  if [ -n "$AP" ] && kill -0 "$AP" 2>/dev/null; then
+    kill -TERM "-$AP" "$AP" 2>/dev/null || kill -TERM "$AP" 2>/dev/null || true
+    sleep 2
+    kill -0 "$AP" 2>/dev/null && { kill -KILL "-$AP" "$AP" 2>/dev/null || kill -KILL "$AP" 2>/dev/null || true; }
+    echo "killed pid $AP"
+  fi
+  if [ -n "$PP" ] && [ "$PP" != "$AP" ] && kill -0 "$PP" 2>/dev/null; then
+    kill -TERM "$PP" 2>/dev/null || true
+    sleep 2
+    kill -0 "$PP" 2>/dev/null && kill -KILL "$PP" 2>/dev/null || true
+    echo "killed pid $PP"
+  fi
   CARD="$WS/work/$ID.md"
   if [ -f "$CARD" ]; then
     WT=$(fm_get "$CARD" worktree)
@@ -183,7 +191,11 @@ stop)
         [ -n "$gd" ] && rm -f "$gd/index.lock" 2>/dev/null || true
         if [ -n "$(git -C "$WT" status --porcelain 2>/dev/null | grep -v '\.apsolut-agents' || true)" ]; then
           git -C "$WT" add -A -- ':!.apsolut-agents' 2>/dev/null || git -C "$WT" add -A
-          git -C "$WT" commit -q -m "$ID: work salvaged on delegate stop" || true
+          if has_gnu_timeout; then
+            timeout -k 10 "$GIT_MAX" git -C "$WT" commit -q -m "$ID: work salvaged on delegate stop" || true
+          else
+            git -C "$WT" commit -q -m "$ID: work salvaged on delegate stop" || true
+          fi
           echo "salvage-committed uncommitted work in $WT"
         fi ;;
     esac
@@ -212,6 +224,10 @@ run|--detached-child)
     esac
     shift
   done
+  if [ -n "$CBUDGET" ]; then
+    case "$CBUDGET" in *[!0-9]*) echo "error: --budget '$CBUDGET' must be a whole number of minutes above 0" >&2; exit 2 ;; esac
+    [ "$CBUDGET" -gt 0 ] || { echo "error: --budget must be above 0 minutes" >&2; exit 2; }
+  fi
 
   CMD=$(cfg "cmd_$AGENT")
   [ -n "$CMD" ] || { echo "error: no 'cmd_$AGENT:' in HEARTBEAT.md — the human defines each agent's headless command and its permission posture there" >&2; exit 1; }
@@ -280,6 +296,26 @@ run|--detached-child)
   echo "$AGENT" > "$CLAIM/agent"; echo delegate > "$CLAIM/via"
   # count the round at DISPATCH, not completion: otherwise stop-and-redispatch evades the cap
   echo "$ROUND" > "$WS/runs/.rounds-$ID"
+  CHILD=""
+  stop_child() {
+    [ -n "$CHILD" ] || return 0
+    if kill -0 "$CHILD" 2>/dev/null; then
+      kill -TERM "-$CHILD" "$CHILD" 2>/dev/null || kill -TERM "$CHILD" 2>/dev/null || true
+      sci=0; while [ "$sci" -lt 10 ] && kill -0 "$CHILD" 2>/dev/null; do sleep 0.2; sci=$((sci+1)); done
+      kill -0 "$CHILD" 2>/dev/null && { kill -KILL "-$CHILD" "$CHILD" 2>/dev/null || kill -KILL "$CHILD" 2>/dev/null || true; }
+    fi
+    wait "$CHILD" 2>/dev/null || true
+    rm -f "$CLAIM/agent.pid" 2>/dev/null || true
+    CHILD=""
+  }
+  wait_child() {
+    CHILD=$1
+    echo "$CHILD" > "$CLAIM/agent.pid"
+    wcr=0; wait "$CHILD" || wcr=$?
+    rm -f "$CLAIM/agent.pid" 2>/dev/null || true
+    CHILD=""
+    return "$wcr"
+  }
   RELEASED=no
   cleanup() {
     [ "$RELEASED" = yes ] && return 0
@@ -288,7 +324,13 @@ run|--detached-child)
     # the claim itself. A parent killed by stop must not delete the stopped flag and
     # agent.pid out from under it — that would orphan the agent stop is about to kill.
     [ -f "$CLAIM/stopped" ] && return 0
+    stop_child
     if [ -d "$CLAIM" ]; then
+      case "$(basename "${WT:-none}")" in
+        *-wt-*)
+          gd=$(git -C "$WT" rev-parse --git-dir 2>/dev/null || true)
+          [ -n "$gd" ] && rm -f "$gd/index.lock" 2>/dev/null || true ;;
+      esac
       [ "$(fm_get "$CARD" status)" = "writing" ] && fm_set "$CARD" status waiting
       rm -rf "$CLAIM" 2>/dev/null || true
       tick "released claim $ID on exit"
@@ -326,7 +368,7 @@ run|--detached-child)
     rm -f "$PJ" 2>/dev/null || true
   fi
 
-  CB=$(num_or "${CBUDGET:-}" "$(num_or "$(fm_get "$CARD" budget | tr -dc '0-9')" "$TIMEOUT_MIN")")
+  CB=$(pos_int_or "$CBUDGET" "$(pos_int_or "$(fm_get "$CARD" budget | tr -dc '0-9')" "$TIMEOUT_MIN")")
   OUT="$WS/runs/$ID-delegate$ROUND.out"
   PREV=$(ls -t "$WS"/runs/"$ID"-delegate*.out 2>/dev/null | head -1 || true)
   # What the helper has to read is copied into its worktree and named by a relative
@@ -389,10 +431,7 @@ $(cat "$CARD")"
       exec timeout -k 30 $(( CB * 60 )) sh -c "$CMD \"\$1\"" delegate "$PARG" < /dev/null
     fi
   ) > "$OUT" 2>&1 &
-  APID=$!
-  echo "$APID" > "$CLAIM/agent.pid"
-  set +e; wait "$APID"; RC=$?; set -e
-  rm -f "$CLAIM/agent.pid"
+  RC=0; wait_child $! || RC=$?
 
   # `delegate.sh stop` got here first — it owns the salvage and the card. Do nothing.
   if [ -f "$CLAIM/stopped" ]; then
@@ -407,7 +446,7 @@ $(cat "$CARD")"
   salvage() {
     if [ -n "$(git -C "$WT" status --porcelain | grep -v '\.apsolut-agents' || true)" ]; then
       git -C "$WT" add -A -- ':!.apsolut-agents' 2>/dev/null || git -C "$WT" add -A
-      git -C "$WT" commit -q -m "$ID: uncommitted work salvaged by delegate (round $ROUND)" || true
+      timeout -k 10 "$GIT_MAX" git -C "$WT" commit -q -m "$ID: uncommitted work salvaged by delegate (round $ROUND)" || true
     fi
   }
 
@@ -494,7 +533,20 @@ $(cat "$CARD")"
          # green is said of a commit: work that could not be committed is not in it
          if ! gst=$(git -C "$WT" status --porcelain) || [ -n "$(printf '%s\n' "$gst" | grep -v '\.apsolut-agents' || true)" ]; then
            echo "GREEN RED: the worktree still holds work that could not be committed (or git status failed)" >> "$OUT"
-         elif ( cd "$WT" && sh -c "$GREEN" ) >> "$OUT" 2>&1; then VERDICT=green; fi ;;
+         else
+           ( cd "$WT" && exec timeout -k 30 $(( CHECK_MIN * 60 )) sh -c "$GREEN" ) >> "$OUT" 2>&1 < /dev/null &
+           grc=0; wait_child $! || grc=$?
+           if [ -f "$CLAIM/stopped" ]; then
+             RELEASED=yes
+             echo "$ID round $ROUND: stopped by foreman — see 'delegate.sh stop' output"
+             exit 0
+           fi
+           if [ "$grc" -eq 0 ]; then VERDICT=green
+           elif [ "$grc" -eq 124 ] || [ "$grc" -eq 137 ]; then
+             VERDICT="green_cmd timed out"
+             echo "GREEN TIMEOUT: green_cmd did not finish within ${CHECK_MIN}m (check_timeout_minutes)" >> "$OUT"
+           fi
+         fi ;;
     esac
   fi
   NCOMMITS=$(git -C "$WT" rev-list --count "$PRE..HEAD" 2>/dev/null || echo 0)
@@ -532,6 +584,9 @@ $(cat "$CARD")"
     empty)      echo "  next:    the helper finished without changing anything. If the card asked only for an"
                 echo "           answer, it is in the output. If not, the work was not done: re-run with --note." ;;
     unverified) echo "  next:    green_cmd is unset in HEARTBEAT.md — verify by hand before merging" ;;
+    "green_cmd timed out")
+                echo "  next:    green_cmd did not finish within ${CHECK_MIN}m (check_timeout_minutes)."
+                echo "           Check the output for a hung test or watcher before re-running." ;;
     *)          echo "  next:    read the output, then either re-run with a correction:"
                 echo "             sh .apsolut-agents/scripts/delegate.sh run $AGENT $ID --note \"...\""
                 echo "           or take it yourself (rounds used: $ROUND/$MAXROUNDS)" ;;

@@ -375,4 +375,52 @@ check "the ledger holds all six" '[ "$(cat "$W/runs/.spend-$(D)")" = 0.60 ]'
 check "every card is in review" '[ "$(cat "$W"/work/T-0?.md | grep -c "^status: review")" = 6 ]'
 fi
 
-suite_end lead 86
+if want D18; then
+echo "[D18] supervision limits hold on stop, a killed supervisor, and a hung green_cmd"
+day; stub <<E2
+if [ -f "$T/hang-helper" ]; then : > "$T/h-up"; sleep 5; : > "$T/h-orphan"; fi
+$COMMIT
+E2
+card T-01 ""; card T-02 ""; card T-03 ""; card T-04 ""
+lead sh $DEL run stub T-01 --budget 0
+check "--budget 0 is refused before the card is touched" '[ "$LRC" -eq 2 ] && [ "$(st T-01)" = waiting ] && [ ! -e "$W/runs/.rounds-T-01" ]'
+lead sh $DEL run stub T-01 --budget 1.5
+check "--budget 1.5 is refused before the card is touched" '[ "$LRC" -eq 2 ] && [ "$(st T-01)" = waiting ] && [ ! -e "$W/runs/.rounds-T-01" ]'
+sed -i 's/^worktree: .*/worktree:/' "$W/work/T-04.md"
+echo "worktree_dir: trees" >> "$W/HEARTBEAT.md"
+PGD=$(git -C "$R" rev-parse --git-dir); : > "$PGD/index.lock"
+lead sh $DEL run stub T-04
+check "a failed spawn with an empty worktree: line leaves the primary index.lock alone" '[ "$LRC" -ne 0 ] && [ -f "$PGD/index.lock" ] && [ "$(st T-04)" = waiting ]'
+rm -f "$PGD/index.lock"; sed -i '/^worktree_dir: trees$/d' "$W/HEARTBEAT.md"
+: > "$T/hang-helper"
+( cd "$R" && sh $DEL run stub T-01 ) > "$T/sup.out" 2>&1 & SUP=$!
+i=0; until { [ -f "$T/h-up" ] && [ -s "$W/claims/T-01/agent.pid" ]; } || [ "$i" -ge 100 ]; do sleep 0.2; i=$((i+1)); done
+HP=$(cat "$W/claims/T-01/agent.pid" 2>/dev/null || echo 0)
+kill -TERM "$SUP" 2>/dev/null || true; wait "$SUP" 2>/dev/null || true
+ALIVE=no; [ "$HP" -gt 0 ] 2>/dev/null && kill -0 "$HP" 2>/dev/null && ALIVE=yes
+sleep 6
+check "a killed supervisor stops its helper before freeing the card" '[ "$ALIVE" = no ] && [ ! -f "$T/h-orphan" ] && [ ! -d "$W/claims/T-01" ] && [ "$(st T-01)" = waiting ]'
+rm -f "$T/hang-helper"
+printf ': > "%s/g-up"; sleep 5; : > "%s/g-orphan"\n' "$T" "$T" > "$T/green.sh"
+sed -i "s|^green_cmd: .*|green_cmd: sh \"$T/green.sh\"|" "$W/HEARTBEAT.md"
+echo "check_timeout_minutes: 1" >> "$W/HEARTBEAT.md"
+lead sh $DEL run stub T-01 --detach
+i=0; until [ -f "$T/g-up" ] || [ "$i" -ge 150 ]; do sleep 0.2; i=$((i+1)); done
+lead sh $DEL stop T-01
+sleep 6
+check "stop during green_cmd stops the check as well" '[ "$LRC" -eq 0 ] && [ ! -f "$T/g-orphan" ] && [ ! -d "$W/claims/T-01" ] && [ "$(st T-01)" = waiting ]'
+echo "exit 0" > "$T/green.sh"
+lead sh $DEL run stub T-02
+printf 'sleep 65; exit 0\n' > "$T/green.sh"
+mkdir "$T/badbin"; printf '#!/bin/sh\necho "ERROR: Invalid syntax." >&2\nexit 1\n' > "$T/badbin/timeout"; chmod +x "$T/badbin/timeout"
+LRC=0; ( cd "$R" && PATH="$T/badbin:$PATH" sh $WTS done T-02 --merge ) > "$T/lead.out" 2>&1 || LRC=$?
+check "done --merge without GNU timeout refuses before moving the worktree" '[ "$LRC" -eq 1 ] && grep -q "GNU timeout" "$T/lead.out" && [ "$(git -C "$(wt T-02)" rev-parse --abbrev-ref HEAD)" = "agent/stub/T-02" ] && [ "$(st T-02)" = review ]'
+lead sh $DEL run stub T-03
+check "delegate.sh bounds green_cmd by check_timeout_minutes and names the timeout" 'grep -q "T-03 round 1: green_cmd timed out" "$T/lead.out" && ! grep -q "T-03 round 1: green (" "$T/lead.out" && ! grep -q "T-03 round 1: red" "$T/lead.out" && [ "$(st T-03)" = waiting ]'
+git -C "$R" add -A; git -C "$R" commit -qm cards || true
+M_B4=$(git -C "$R" rev-parse main)
+lead sh $WTS done T-02 --merge
+check "done --merge bounds green_cmd by check_timeout_minutes and leaves main put" '[ "$LRC" -eq 1 ] && grep -q "green_cmd timed out after 1m" "$T/lead.out" && [ "$(git -C "$R" rev-parse main)" = "$M_B4" ] && [ "$(git -C "$(wt T-02)" rev-parse --abbrev-ref HEAD)" = "agent/stub/T-02" ]'
+fi
+
+suite_end lead 94

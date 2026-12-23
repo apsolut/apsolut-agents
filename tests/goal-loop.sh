@@ -608,4 +608,86 @@ echo z > "$R/z.txt"; git -C "$R" add z.txt; git -C "$R" commit -qm z
 check "the session end prints it, a commit not pushed included, and the board has it" 'has "1 commit(s) on main not pushed" && grep -q "^loose ends: " "$W/STATUS.md"'
 fi
 
-suite_end goal-loop 170
+# A planner that writes one card a round, which no worker can finish: its check: never
+# passes. $T/<name>.quota-after: it is out of quota from its second plan on.
+stubborn() { # $1 name
+  cat > "$T/$1.sh" <<EOF
+P=\$(cat)
+case "\$P" in *"the night planner"*) ;; *) printf '%s\n' "\$P" | sh $FAKE; exit;; esac
+if [ -f "$T/$1.quota-after" ] && [ -f "$T/$1.planned" ]; then echo '{"error":"Individual quota reached. Resets in 4h28m30s."}'; exit 3; fi
+: > "$T/$1.planned"
+stage=\$(printf '%s\n' "\$P" | sed -n 's/.*as its own file in \(.*\)\/ named exactly.*/\1/p' | head -1)
+next=\$(printf '%s\n' "\$P" | sed -n 's/.*with ids continuing from \([^ ]*\) (.*/\1/p' | head -1)
+mkdir -p "\$stage"
+printf -- '---\nid: %s\nstatus: waiting\nowner: any\ntitle: t\ncheck: test -f never.txt\n---\n\n## Goal\nnever\n\n## Done when\n- [ ] a test\n\n## Notes\nmake: x.txt\n' "\$next" > "\$stage/\$next.md"
+EOF
+  printf 'cmd_%s: sh %s\nprompt_%s: stdin\n' "$1" "$T/$1.sh" "$1" >> "$W/HEARTBEAT.md"
+}
+rounds() { cat "$W/runs/.plan-rounds-$(D)" 2>/dev/null || echo 0; }
+
+if want G42; then
+echo "[G42] a lane that waited for another one's planning works its cards, and plans no second round"
+setup "b.txt exists" 'test -f b.txt' "cmd_fake2: sh $FAKE"
+# the planner is slow: it goes on until the second lane has started and had time to wait
+cat > "$T/slow.sh" <<EOF
+P=\$(cat)
+case "\$P" in *"the night planner"*)
+  i=0; until [ "\$(grep -c 'night start' "$W/agent-log.md")" -ge 2 ] || [ "\$i" -ge 60 ]; do sleep 1; i=\$((i+1)); done
+  sleep 12;;
+esac
+printf '%s\n' "\$P" | sh $FAKE
+EOF
+printf 'cmd_fakep: sh %s\nprompt_fakep: stdin\n' "$T/slow.sh" >> "$W/HEARTBEAT.md"
+sed -i "s|^planner_agent:.*|planner_agent: fakep|" "$W/GOAL.md"; git -C "$R" commit -qam slow
+( cd "$R" && sh .apsolut-agents/scripts/runner.sh fake2 --drain ) > "$T/l2.out" 2>&1 & L2=$!
+run
+R2=0; wait "$L2" || R2=$?
+check "one plan round, one card" '[ "$(rounds)" = 1 ] && [ "$(ls "$W"/work/G*.md | wc -l)" -eq 1 ]'
+check "both lanes stayed until the goal was met" '[ "$RC" -eq 0 ] && [ "$R2" -eq 0 ] && [ "$(grep -c "^Ended: .*reason: goal met" "$W/reports/$(D).md")" -eq 2 ]'
+setup "b.txt exists" 'test -f b.txt'
+# someone else has the only card: this lane has nothing to do yet, but the night is not over
+card T-01 "make: a.txt"; sed -i 's/^status: .*/status: writing/' "$W/work/T-01.md"
+mkdir -p "$W/claims/T-01"; echo $$ > "$W/claims/T-01/pid"
+( i=0; until grep -q "another lane is still working" "$W/agent-log.md" || [ "$i" -ge 60 ]; do sleep 1; i=$((i+1)); done
+  sleep 3; sed -i 's/^status: .*/status: done/' "$W/work/T-01.md"; rm -rf "$W/claims/T-01" ) &
+run; wait
+check "a --drain lane waits for a card another one works on, then goes on to the goal" '[ "$RC" -eq 0 ] && grep -q "reason: goal met" "$W/reports/$(D).md" && [ "$(rounds)" = 1 ]'
+fi
+
+if want G43; then
+echo "[G43] the plateau is counted once per round, and by all lanes together"
+setup "never" 'test -f never.txt' "max_consecutive_failures_lane: 9"
+sed -i "s|^max_attempts_per_card:.*|max_attempts_per_card: 1|; /^max_consecutive_failures_lane: 3/d" "$W/HEARTBEAT.md"
+stubborn p1; stubborn p2; : > "$T/p1.quota-after"
+sed -i "s|^planner_agent:.*|planner_agent: p1 p2|" "$W/GOAL.md"; git -C "$R" commit -qam planners
+run
+check "a planner out of quota does not make one failed round two: the next one plans" '[ "$RC" -eq 6 ] && [ "$(rounds)" = 2 ] && grep -q "plan round 2 (p2)" "$W/agent-log.md"'
+run
+check "started again the same day, the night plans again and does not end on the old count" '[ "$(rounds)" -gt 2 ]'
+setup "never" 'test -f never.txt' "cmd_fake2: sh $FAKE"
+sed -i "s|^max_attempts_per_card:.*|max_attempts_per_card: 1|" "$W/HEARTBEAT.md"
+stubborn p1; sed -i "s|^planner_agent:.*|planner_agent: p1|" "$W/GOAL.md"; git -C "$R" commit -qam planner
+# a third lane that is alive keeps the night open between the two
+mkdir -p "$W/claims/.lane-other"; echo $$ > "$W/claims/.lane-other/pid"
+run --once
+RC=0; ( cd "$R" && sh .apsolut-agents/scripts/runner.sh fake2 --drain ) > "$T/runner.out" 2>&1 || RC=$?
+check "the second lane's planner is told what the first lane's round came to" 'grep -q "r1-1 -> blocked" "$W/runs/plan-$(D)-r2/.prompt.md" && grep -q "NONE of these reached the night branch" "$W/runs/plan-$(D)-r2/.prompt.md"'
+check "two failed rounds are a plateau, whichever lane planned them" '[ "$RC" -eq 6 ] && [ "$(rounds)" = 2 ] && grep -q "plateau: two plan rounds" "$W/reports/$(D).md"'
+rm -rf "$W/claims/.lane-other"
+fi
+
+if want G44; then
+echo "[G44] a # in a check: the shell gets it whole, or the card is refused before anyone is paid"
+setup "" ''
+card T-01 "make: a.txt" 'check: grep -q right a.txt && ! grep -q "# Title" a.txt   # a comment'
+card T-02 "make: b.txt" 'check: grep -q "a # b" b.txt'
+run
+check "a quoted # with no space before it is part of the command" 'grep -q "^status: review" "$W/work/T-01.md" && grep -qF -e "): grep -q right a.txt && ! grep -q \"# Title\" a.txt" "$W/runs/T-01-check-pre.out"'
+check "a check the shell cannot read is refused by a rule, with no attempt" 'grep -q "^status: blocked" "$W/work/T-02.md" && grep -q "^Blocked by: rule" "$W/work/T-02.md" && grep -q "is not valid shell" "$W/work/T-02.md" && [ ! -e "$W/runs/T-02-attempt1.out" ]'
+check "and the report says what waits on you" 'grep -q "^- T-02 blocked (by: rule)" "$W/reports/$(D).md"'
+eval "$(sed -n '/^fm_get() {/,/"$1"; }$/p; /^check_reads() {/p; /^CHECK_BROKEN=/p; /^card_ok() {/,/^}/p' "$ROOT/template/scripts/runner.sh")"
+sed 's/T-02/T-09/; s/^status: .*/status: waiting/' "$W/work/T-02.md" > "$T/T-09.md"
+check "a planner's card with such a check never reaches the board" '! why=$( WS=$W; card_ok "$T/T-09.md" ) && case "$why" in *"is not valid shell"*) ;; *) false;; esac'
+fi
+
+suite_end goal-loop 181

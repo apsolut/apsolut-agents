@@ -155,7 +155,8 @@ branch away from being discarded. That's the whole design.
 | `delegate_max_depth` | 1 | `0` switches delegation off. Any other number means one level: a delegate is always refused, so Claude→Grok→Claude→… cannot run away. |
 | `delegate_max_concurrent` | 2 | Fan-out. Counted from live claims, so it holds even if the depth env var doesn't propagate through a CLI. |
 | `delegate_max_rounds` | 4 | Infinite correction loops on a card that's wrong. |
-| `delegate_timeout_minutes` | `card_timeout_minutes`, else 45 | A wedged delegate. Per-card override: `budget:` on the card, or `--budget <min>`. |
+| `delegate_timeout_minutes` | `card_timeout_minutes`, else 45 | A wedged delegate. Per-card override: `budget:` on the card, or `--budget <min>` (must be a whole number of minutes above 0). |
+| `check_timeout_minutes` | 30 | A hung `green_cmd` after a round or during `worktree.sh done --merge`. |
 | `delegate_budget_usd` | `night_budget_usd`, else no cap | Runaway spend when you pay per call. Off by default: empty falls back to `night_budget_usd`, and `0` or nothing set anywhere means no cap. Shared ledger with Night Shift: the same daily cap covers both. |
 
 Two caps deserve their reasoning stated, because they look like friction:
@@ -210,6 +211,7 @@ rerun, and `rule` is a decision for the human, not for a delegate.
 | Symptom | Cause | Fix |
 |---|---|---|
 | Delegate reports success, green fails | It optimized for the claim, not the check | Never trust the delegate's own verdict — `delegate.sh` already ignores it and runs `green_cmd`. Set `green_cmd` in `HEARTBEAT.md`; `unverified` is not `green`. |
+| `green_cmd timed out` | `green_cmd` ran past `check_timeout_minutes` (a hung test or watcher) | Read the output tail to see where the check hung; fix the test or raise `check_timeout_minutes` in `HEARTBEAT.md`. |
 | `empty` verdict | The delegate ended without a commit | Read the output. If the card only asked for an answer, it is there. Otherwise re-dispatch with `--note`. |
 | `no GNU timeout` or `no nohup` | The `sh` that ships inside some CLIs lacks them | Use the `sh` of Git for Windows (`README.md`). |
 | Round 3+ on the same card | Card is under-specified | Stop. Re-scope or take it yourself. More rounds make it worse. |

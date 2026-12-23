@@ -76,7 +76,8 @@ stuck() {
 # when a model's quota is used up, the probe included. An epoch inside the file is
 # when the quota comes back; an empty file means "in 4h28m30s". A card note
 # "verifier-quota: yes" makes the verifier's own call run it dry (once), and
-# "verifier-quota-secs: <n>" brings it back n seconds later.
+# "verifier-quota-secs: <n>" brings it back n seconds later. FAKE_QUOTA_EXIT0=1: it says
+# so in its JSON and exits 0.
 if [ -n "${FAKE_QUOTA:-}" ]; then
   case "$P" in
     *"the independent verifier"*)
@@ -94,6 +95,7 @@ if [ -n "${FAKE_QUOTA:-}" ]; then
     if [ -n "$back" ] && [ "$now" -ge "$back" ]; then rm -f "$FAKE_QUOTA"
     else
       if [ -n "$back" ]; then left="0h0m$(( back - now ))s"; else left="4h28m30s"; fi
+      if [ -n "${FAKE_QUOTA_EXIT0:-}" ]; then printf '{"type":"result","is_error":true,"result":"You have hit your session limit, resets in %s"}\n' "$left"; exit 0; fi
       printf '{"status":"ERROR","response":"","error":"Individual quota reached. Please upgrade your subscription to increase your limits. Resets in %s.","finished_reason":"error"}\n' "$left"
       exit 3
     fi

@@ -51,13 +51,9 @@ fm_set() { # $1=file $2=key $3=value — set (replace, or INSERT if missing) a f
     { print }
   ' "$1" > "$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"
 }
-fm_get() { # $1=file $2=key
-  awk -v k="$2" '
-    NR==1 && $0 ~ /^---\r?$/ { infm=1; next }
-    infm && $0 ~ /^---\r?$/  { exit }
-    infm && index($0, k ":") == 1 { sub("^" k ":[ \t]*", ""); sub("[ \t]*#.*$", ""); sub(/\r$/, ""); print; exit }
-  ' "$1"
-}
+fm_get() { awk -v k="$2" 'NR==1&&$0~/^---\r?$/{f=1;next} f&&$0~/^---\r?$/{exit}
+  f&&index($0,k":")==1{s=substr($0,length(k)+2);sub(/\r$/,"",s);sub(/(^|[ \t])[ \t]*#.*$/,"",s);gsub(/^[ \t]+|[ \t]+$/,"",s);print s;exit}' "$1"; }
+pos_int_or() { case "$1" in ''|*[!0-9]*) echo "$2";; *) if [ "$1" -gt 0 ]; then echo "$1"; else echo "$2"; fi;; esac; }
 
 # Seal every remote's push URL inside this worktree only. extensions.worktreeConfig
 # lives in the shared config and merely ALLOWS a per-worktree file; the pushurl
@@ -362,6 +358,12 @@ prove_merge() {
     echo "error: --merge needs the agent worktree at $WT (a fresh worktree would not have its installs)" >&2
     exit 1
   fi
+  USE_GIT_SH="on Windows use the sh of Git for Windows, usually C:/Program Files/Git/bin/sh.exe; on macOS install coreutils"
+  timeout -k 1 5 sh -c : >/dev/null 2>&1 || {
+    echo "error: --merge needs GNU timeout so green_cmd cannot run for ever — $USE_GIT_SH" >&2
+    exit 1
+  }
+  CHECK_MIN=$(pos_int_or "$(hb_get check_timeout_minutes)" 30)
   PSHA=$(git -C "$REPO" rev-parse HEAD)
   # --upto lands the branch up to one of its commits; without it, the whole branch
   ASHA=${UPSHA:-$(git -C "$WT" rev-parse HEAD)}
@@ -387,14 +389,21 @@ prove_merge() {
   if ! candidate_clean; then
     refuse_unfrozen "merge tree was dirty before green_cmd."
   fi
-  if ! ( cd "$WT" && sh -c "$GREEN" ) >> "$GOUT" 2>&1; then
+  grc=0
+  ( cd "$WT" && exec timeout -k 30 $(( CHECK_MIN * 60 )) sh -c "$GREEN" ) >> "$GOUT" 2>&1 < /dev/null || grc=$?
+  if [ "$grc" -ne 0 ]; then
     git -C "$REPO" update-ref "refs/apsolut/merges/$ID" "$MSHA"
-    echo "error: green_cmd failed on the merge ($MSHA). Primary branch was not moved." >&2
+    if [ "$grc" -eq 124 ] || [ "$grc" -eq 137 ]; then
+      gwhy="timed out after ${CHECK_MIN}m (check_timeout_minutes)"
+    else
+      gwhy="failed"
+    fi
+    echo "error: green_cmd $gwhy on the merge ($MSHA). Primary branch was not moved." >&2
     echo "  output: runs/$(basename "$GOUT")" >&2
     echo "  merge commit kept at refs/apsolut/merges/$ID" >&2
     tail -20 "$GOUT" >&2 || true
-    printf '\n### worktree.sh — %s\n- MERGE-RED: %s green_cmd failed, primary not moved (%s)\n' \
-      "$TODAY" "$BRANCH" "$(git -C "$REPO" rev-parse --short "$MSHA")" >> "$LOG"
+    printf '\n### worktree.sh — %s\n- MERGE-RED: %s green_cmd %s, primary not moved (%s)\n' \
+      "$TODAY" "$BRANCH" "$gwhy" "$(git -C "$REPO" rev-parse --short "$MSHA")" >> "$LOG"
     restore_agent_branch || true
     exit 1
   fi

@@ -12,19 +12,8 @@ REPO=$(git -C "$WS" rev-parse --show-toplevel)
 NOW=$(date '+%Y-%m-%d %H:%M')
 
 # --- helper: read one key from a work file's flat-YAML frontmatter ---------------
-fm_get() { # $1=file $2=key
-  awk -v k="$2" '
-    NR==1 && $0 ~ /^---\r?$/ { infm=1; next }
-    infm && $0 ~ /^---\r?$/  { exit }
-    infm {
-      if (index($0, k ":") == 1) {
-        sub("^" k ":[ \t]*", "")
-        sub("[ \t]*#.*$", "")
-        sub(/\r$/, "")
-        print; exit
-      }
-    }' "$1"
-}
+fm_get() { awk -v k="$2" 'NR==1&&$0~/^---\r?$/{f=1;next} f&&$0~/^---\r?$/{exit}
+  f&&index($0,k":")==1{s=substr($0,length(k)+2);sub(/\r$/,"",s);sub(/(^|[ \t])[ \t]*#.*$/,"",s);gsub(/^[ \t]+|[ \t]+$/,"",s);print s;exit}' "$1"; }
 
 # --- git facts -------------------------------------------------------------------
 BRANCH=$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "detached")

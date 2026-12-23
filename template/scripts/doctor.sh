@@ -33,11 +33,11 @@ fail() { FAIL=$((FAIL+1)); printf '  %sFAIL%s  %s\n' "$CR" "$CO" "$1"; }
 cfg() { [ -f "$HB" ] && sed -n "s/^$1:[[:space:]]*//p" "$HB" | head -1 | tr -d '\r' || true; }
 num_or() { case "$1" in ''|*[!0-9.]*|*.*.*) echo "$2";; *) echo "$1";; esac; }
 fm_get() { awk -v k="$2" 'NR==1&&$0~/^---\r?$/{f=1;next} f&&$0~/^---\r?$/{exit}
-  f&&index($0,k":")==1{sub("^" k ":[ \t]*","");sub("[ \t]*#.*$","");sub(/\r$/,"");print;exit}' "$1"; }
+  f&&index($0,k":")==1{s=substr($0,length(k)+2);sub(/\r$/,"",s);sub(/(^|[ \t])[ \t]*#.*$/,"",s);gsub(/^[ \t]+|[ \t]+$/,"",s);print s;exit}' "$1"; }
 fm_list() { # $1=file $2=key — items of a frontmatter block list ("key:" then "- item" lines)
   awk -v k="$2" 'NR==1&&$0~/^---\r?$/{f=1;next} f&&$0~/^---\r?$/{exit}
     f&&index($0,k":")==1{l=1;next}
-    l&&/^[ \t]*-[ \t]/{sub(/^[ \t]*-[ \t]*/,"");sub(/[ \t]*#.*$/,"");sub(/\r$/,"");print;next}
+    l&&/^[ \t]*-[ \t]/{sub(/\r$/,"");sub(/^[ \t]*-[ \t]*/,"");sub(/(^|[ \t])[ \t]*#.*$/,"");sub(/[ \t]+$/,"");print;next}
     l&&/^[A-Za-z_]/{l=0}' "$1"; }
 
 # yes when the card has a "## Goal" that is empty or still the template's own words
@@ -311,7 +311,10 @@ else
     for k in status owner branch worktree updated; do
       grep -q "^$k:" "$f" || warn "$i: frontmatter missing '$k:' — hand-written card? copy work/_TEMPLATE.md so scripts can record into it"
     done
-    if [ -z "$(fm_get "$f" check)" ] && [ "$(fm_get "$f" spike)" != "true" ] && ! grep -qiwE 'tests?|specs?' "$f"; then
+    chk=$(fm_get "$f" check)
+    if [ -n "$chk" ] && ! sh -n -c "$chk" 2>/dev/null; then
+      fail "$i: check: is not valid shell (a ' #' inside quotes is read as a comment: write it without the space)"
+    elif [ -z "$chk" ] && [ "$(fm_get "$f" spike)" != "true" ] && ! grep -qiwE 'tests?|specs?' "$f"; then
       warn "$i: no check:, names no test and spike is not true — the night runner will refuse it (PLAYBOOK §2)"
     fi
     # a worktree contains only TRACKED files: an untracked/gitignored card input is

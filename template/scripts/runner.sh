@@ -64,8 +64,9 @@ if [ -f "$NIGHTF" ]; then
     [ $(( NOW - ne )) -lt 64800 ] && { DATE=$nd; REUSED=yes; } ;;
   esac
 fi
-# a new night starts with no lane results; a lane joining an open night keeps the others'
-[ "$REUSED" = yes ] || { echo "$DATE $NOW" > "$NIGHTF"; rm -f "$WS/runs/.lane-end-$DATE-"*; }
+# a new night starts with no lane results and no plateau count; a lane joining an open
+# night keeps the others'
+[ "$REUSED" = yes ] || { echo "$DATE $NOW" > "$NIGHTF"; rm -f "$WS/runs/.lane-end-$DATE-"* "$WS/runs/.last-round-$DATE"; }
 REPORT="$WS/reports/$DATE.md"; SPENDF="$WS/runs/.spend-$DATE"
 # written before a merge into the night branch, removed once the merge is rolled back
 # or the card is marked integrated: "<night branch> <tip before the merge> <card id>"
@@ -79,7 +80,11 @@ OUTD=.apsolut-out
 cfg() { sed -n "s/^$1:[[:space:]]*//p" "$HB" | head -1 | tr -d '\r'; }
 gcfg() { if [ -f "$GOALF" ]; then sed -n "s/^$1:[[:space:]]*//p" "$GOALF" | head -1 | tr -d '\r'; fi; }
 fm_get() { awk -v k="$2" 'NR==1&&$0~/^---\r?$/{f=1;next} f&&$0~/^---\r?$/{exit}
-  f&&index($0,k":")==1{sub("^" k ":[ \t]*","");sub("[ \t]*#.*$","");sub(/\r$/,"");print;exit}' "$1"; }
+  f&&index($0,k":")==1{s=substr($0,length(k)+2);sub(/\r$/,"",s);sub(/(^|[ \t])[ \t]*#.*$/,"",s);gsub(/^[ \t]+|[ \t]+$/,"",s);print s;exit}' "$1"; }
+# The rule above can still cut a check: at a " #" inside quotes. That always leaves a
+# quote open, so the shell itself can tell: a check it cannot read is refused, unrun.
+check_reads() { sh -n -c "$1" 2>/dev/null; }
+CHECK_BROKEN='check: is not valid shell (a " #" inside quotes is read as a comment: write it without the space)'
 fm_set() { FM_V="$3" awk -v k="$2" 'BEGIN{v=ENVIRON["FM_V"]} NR==1&&$0~/^---\r?$/{f=1;print;next}
   f&&$0~/^---\r?$/{if(!done)print k": "v;f=0;print;next}
   f&&index($0,k":")==1{print k": "v;done=1;next}{print}' \
@@ -510,7 +515,7 @@ guard_end() { # $1 who → 0 clean, 1 tampered (Andon raised)
   # an empty sum means the files could not be read: not the same as unchanged
   [ -n "$s1" ] && [ "$SUM0" = "$s1" ] && return 0
   what=$(printf '%s\n%s\n' "$SUM0" "$s1" | sort | uniq -u | awk '{print $3}' | sort -u | tr '\n' ' ')
-  TRAIL_LANE=$AGENT sh "$WS/scripts/andon.sh" raise "tamper: $1 changed ${what}during its run" >/dev/null 2>&1 || true
+  TRAIL_LANE=$AGENT TRAIL_DATE=$DATE sh "$WS/scripts/andon.sh" raise "tamper: $1 changed ${what}during its run" >/dev/null 2>&1 || true
   trail tamper "stopped the night" "$1 changed rule files" "$what" ANDON
   return 1
 }
@@ -698,10 +703,10 @@ cleanup() {
 # claims and then carried on with the night, so a stopped lane kept working.
 trap cleanup EXIT
 
-lock() { # $1 name → spin up to ~10 min for a cross-lane mutex
+lock() { # $1 name, $2 tries of 5 s (default 120: ~10 min) → a cross-lane mutex
   n=0; nopid=0
   until take_dir "$WS/claims/$1"; do
-    n=$((n+1)); [ "$n" -ge 120 ] && return 1
+    n=$((n+1)); [ "$n" -ge "${2:-120}" ] && return 1
     lp=$(cat "$WS/claims/$1/pid" 2>/dev/null || true)
     # a holder that died: its pid is gone, or it never got to write one (seen three
     # times in a row, so a lock taken this instant is not mistaken for a dead one)
@@ -714,6 +719,10 @@ lock() { # $1 name → spin up to ~10 min for a cross-lane mutex
   done
 }
 unlock() { rm -rf "${WS:?}/claims/$1" 2>/dev/null || true; }
+# Is another live process behind this claim or lock? Never our own pid: a folder this lane
+# could not delete (Windows) would have it wait for itself.
+live_claim() { lcp=$(cat "$1/pid" 2>/dev/null || true); [ -n "$lcp" ] && [ "$lcp" != "$$" ] && kill -0 "$lcp" 2>/dev/null; }
+cards_busy() { for cbc in "$WS"/claims/*/; do if [ -d "$cbc" ] && live_claim "$cbc"; then return 0; fi; done; return 1; }
 
 # --- lane preflight: prove every role CLI can answer before burning cards ----------
 # One probe from an empty temp cwd (never the repo — the CLI runs with a bypassed
@@ -878,7 +887,7 @@ heal_night() {
   else
     # keep the journal: the next start tries again. Nothing may build on this branch.
     tick "andon: the night branch could not be rolled back to $(printf '%.7s' "$hp") after an interrupted merge"
-    TRAIL_LANE=$AGENT sh "$WS/scripts/andon.sh" raise "the night branch could not be rolled back after an interrupted merge — it may hold code nobody accepted" >/dev/null 2>&1 || true
+    TRAIL_LANE=$AGENT TRAIL_DATE=$DATE sh "$WS/scripts/andon.sh" raise "the night branch could not be rolled back after an interrupted merge — it may hold code nobody accepted" >/dev/null 2>&1 || true
   fi
 }
 # setup_cmd (HEARTBEAT): bootstrap a fresh worktree (install deps, link a seeded
@@ -932,7 +941,7 @@ integrate() { # $1 id, $2 branch, $3 log, $4 card check (optional) → 0 merged,
     # the refused merge is still on the night branch: stop every lane before
     # another card builds on code nobody accepted. The journal stays for the next start.
     echo "could not roll the night branch back to $pre" >> "$3"
-    TRAIL_LANE=$AGENT sh "$WS/scripts/andon.sh" raise "the night branch could not be rolled back after a refused merge of $1 — it may hold code nobody accepted" >/dev/null 2>&1 || true
+    TRAIL_LANE=$AGENT TRAIL_DATE=$DATE sh "$WS/scripts/andon.sh" raise "the night branch could not be rolled back after a refused merge of $1 — it may hold code nobody accepted" >/dev/null 2>&1 || true
   fi
   unlock .integrate
   [ "$ok" = yes ]
@@ -999,6 +1008,7 @@ card_ok() { # $1 staged card → prints why not, returns 1; silent 0 when accept
   grep -q '^## Goal' "$1" && grep -q '^## Done when' "$1" || { echo "missing ## Goal or ## Done when"; return 1; }
   [ "$(fm_get "$1" spike)" != true ] || { echo "planner cards cannot be spikes (spike: true skips the test gate)"; return 1; }
   [ -n "$(fm_get "$1" check)" ] || { echo "no check: command (the runner runs it: red before the change, green after)"; return 1; }
+  check_reads "$(fm_get "$1" check)" || { echo "$CHECK_BROKEN"; return 1; }
   for d in $(fm_get "$1" after | tr -d '[]' | tr ',' ' '); do
     [ "$d" != "$id" ] || { echo "after: names itself"; return 1; }
     [ -f "$WS/work/$d.md" ] || [ -f "$(dirname "$1")/$d.md" ] || { echo "after: names unknown card $d"; return 1; }
@@ -1023,7 +1033,27 @@ handoff_digest() { # latest handoff per card touched tonight: notes, follow-ups,
     sed -n 's/^Would unblock: /would unblock: /p' "$f" | tail -1
   done | head -200
 }
-LAST_ROUND_IDS=""; NOPROG=0
+# The last planning round and how many in a row landed nothing. Any lane may plan next,
+# or a restarted runner, so this is a file, read and written under the .planning lock:
+#   <plan|explore> <counted: yes|no> <empty plan rounds> <empty explorer rounds>
+#   <the ids that round published>
+LASTF="$WS/runs/.last-round-$DATE"
+last_load() {
+  LAST_KIND=plan; COUNTED=yes; NOPROG=0; XNOPROG=0; LAST_ROUND_IDS=""
+  [ -f "$LASTF" ] || return 0
+  { read -r LAST_KIND COUNTED NOPROG XNOPROG; read -r LAST_ROUND_IDS; } < "$LASTF" || true
+  NOPROG=$(num_or "$NOPROG" 0); XNOPROG=$(num_or "$XNOPROG" 0)
+}
+last_save() { printf '%s %s %s %s\n%s\n' "$LAST_KIND" "$COUNTED" "$NOPROG" "$XNOPROG" "$LAST_ROUND_IDS" > "$LASTF.tmp.$$" && mv -f "$LASTF.tmp.$$" "$LASTF" || true; }
+# Count a round once, whoever looks first. A planner that is throttled sends the lane
+# round the loop again, and the same round must not count twice toward the plateau.
+last_judge() {
+  [ "$COUNTED" = no ] || return 0
+  if [ "$LAST_KIND" = explore ]; then
+    if round_progressed; then XNOPROG=0; else XNOPROG=$((XNOPROG+1)); fi
+  elif round_progressed; then NOPROG=0; else NOPROG=$((NOPROG+1)); fi
+  COUNTED=yes; last_save
+}
 plan_round() { # 0 = cards accepted, 1 = STUCK, 2 = no usable cards, 3 = rounds exhausted, 4 = the planner was set aside (round not counted), 5 = no planner is up
   PLAG=$(pick_agent "$PLANNERS" || true)
   [ -n "$PLAG" ] || return 5
@@ -1082,7 +1112,7 @@ NONE of these reached the night branch. Attack the premise the last round shared
   fi
   accept_staged "$STAGE" "$PLAG r$R" ""
   [ -n "$ACC" ] || { LAST_ROUND_IDS=""; return 2; }
-  LAST_ROUND_IDS=$ACC; LAST_KIND=plan
+  LAST_ROUND_IDS=$ACC; LAST_KIND=plan; COUNTED=no; last_save
   printf '\n### %s — %s (night shift)\n- plan round %s (%s): %s\n' "$AGENT" "$DATE" "$R" "$PLAG" "$ACC" >> "$LOG"
   return 0
 }
@@ -1261,7 +1291,7 @@ research_round() { # 0 = done (or nothing to do), 4 = the researcher was set asi
   esac
   return 0
 }
-XROUND_FILE="$WS/runs/.explore-rounds-$DATE"; XNOPROG=0; LAST_KIND=plan
+XROUND_FILE="$WS/runs/.explore-rounds-$DATE"
 explore_round() { # 0 = cards accepted, 2 = nothing usable, 3 = rounds used up, 4 = the explorer was set aside (round not counted), 5 = no explorer is up
   XAG=$(pick_agent "$EXPLORERS" || true)
   [ -n "$XAG" ] || return 5
@@ -1331,7 +1361,7 @@ explore_round() { # 0 = cards accepted, 2 = nothing usable, 3 = rounds used up, 
     trail decide "$dc" "mode free decided it; the card serves: $(fm_get "$WS/work/$i.md" serves | cut -c1-120)" "work/$i.md" decided
   done
   [ -n "$ACC" ] || { LAST_ROUND_IDS=""; return 2; }
-  LAST_ROUND_IDS=$ACC; LAST_KIND=explore
+  LAST_ROUND_IDS=$ACC; LAST_KIND=explore; COUNTED=no; last_save
   printf '\n### %s — %s (night shift)\n- explorer round %s (%s, mode %s): %s\n' "$AGENT" "$DATE" "$XR" "$XAG" "$MODE" "$ACC" >> "$LOG"
   return 0
 }
@@ -1685,6 +1715,8 @@ quota_wait() { # $1 role, $2 its agent list → 0 once an agent is up again; 1 =
 
 FAILS=0
 BASELINE_OK=no
+# how often a lane with nothing to do looks whether another one is done
+LANE_POLL=${POLL%%.*}; [ "${LANE_POLL:-0}" -ge 1 ] || LANE_POLL=1; [ "$LANE_POLL" -le 15 ] || LANE_POLL=15
 # the night branch needs a signed commit too: do not open a night that cannot commit
 sign_ok || park "$(sign_why)" sign_ok
 [ "$GOAL_MODE" = yes ] && night_setup
@@ -1714,64 +1746,65 @@ while :; do
   ID=$(pick_ready || true)
   if [ -z "$ID" ]; then
     if [ "$GOAL_MODE" = yes ]; then
-      busy=no
-      for f in "$WS"/work/*.md; do is_card "$f" || continue; [ "$(fm_get "$f" status)" = writing ] && [ "$(fm_get "$f" id)" != "$NIGHT_ID" ] && busy=yes; done
-      if [ "$busy" = no ]; then
-        if goal_met; then
-          checkpoint pass
-          if [ "$MODE" = default ]; then notify "GOAL MET on $NIGHT_BR"; finish "goal met" 0; fi
-          # Modes own and free (v0.15): the finish check passing is a milestone. The
-          # night goes on with explorer rounds until stop_time, or until two rounds
-          # in a row land nothing more.
-          past_goal || milestone
-          if [ -n "$LAST_ROUND_IDS" ] && [ "$LAST_KIND" = explore ]; then
-            if round_progressed; then XNOPROG=0; else XNOPROG=$((XNOPROG+1)); fi
-          fi
-          [ "$XNOPROG" -ge 2 ] && finish "goal met; two explorer rounds in a row landed nothing more" 0
-          if lock .planning; then
-            # research is material, never a gate on the night: without a brief a
-            # decision is not taken, and the work that needs none goes on
-            research_round || true
-            xrc=0; explore_round || xrc=$?
-            unlock .planning
-            case "$xrc" in
-              0) continue ;;
-              2) XNOPROG=$((XNOPROG+1))
-                 [ "$XNOPROG" -ge 2 ] && finish "goal met; the explorer found nothing more worth doing" 0
-                 continue ;;
-              3) finish "goal met; explorer rounds used up ($MAX_XROUNDS)" 0 ;;
-              4) continue ;;
-              5) if quota_wait explorer "$EXPLORERS"; then continue; fi
-                 finish "goal met; then $QREASON" 0 ;;
-            esac
-          fi
-          # another lane holds the planning lock: look again in a moment
-          sleep 5; continue
-        fi
-        checkpoint fail
-        if [ -n "$LAST_ROUND_IDS" ]; then
-          if round_progressed; then NOPROG=0; else NOPROG=$((NOPROG+1)); fi
-          [ "$NOPROG" -ge 2 ] && { notify "PLATEAU: two plan rounds landed nothing"; finish "plateau: two plan rounds in a row landed nothing" 6; }
-        fi
-        if lock .planning; then
-          prc=0; plan_round || prc=$?
-          unlock .planning
-          case "$prc" in
-            0) continue ;;
-            1) notify "goal needs a human (STUCK)"; finish "planner: goal needs a human (runs/STUCK-$DATE.md)" 6 ;;
-            2) trail plan "planner produced no usable card" "see the rejected rows above" "runs/plan-$DATE-r$(cat "$ROUND_FILE")/" empty
-               NOPROG=$((NOPROG+1))
-               [ "$NOPROG" -ge 2 ] && finish "plateau: planner produced no usable cards" 6
-               continue ;;
-            3) finish "plan rounds exhausted ($MAX_ROUNDS) — goal not met" 6 ;;
-            # the planner was set aside: the next pass takes the next name on the list
-            4) continue ;;
-            # nobody on the list is up: wait for quota when that can help, else end
-            5) if quota_wait planner "$PLANNERS"; then continue; fi
-               finish "$QREASON" 7 ;;
-          esac
-        fi
+      # Another lane is on a card or is planning: what it leaves decides what comes next.
+      # The wait has its own small loop, because the top of the big one signs a commit.
+      if cards_busy || live_claim "$WS/claims/.planning"; then
+        tick "idle — another lane is still working"
+        while { cards_busy || live_claim "$WS/claims/.planning"; } && ! pick_ready >/dev/null; do
+          [ -f "$WS/ANDON" ] && break
+          if [ "$ARMED" = yes ] && in_stop_window; then break; fi
+          nap "$LANE_POLL"
+        done
+        continue
       fi
+      # One lane at a time checks the goal and plans. It looks at the board again once it
+      # holds the lock: a lane that waited here used to plan a second round over the cards
+      # the first had just published.
+      lock .planning 5 || continue
+      if pick_ready >/dev/null || cards_busy; then unlock .planning; continue; fi
+      last_load
+      if goal_met; then
+        checkpoint pass
+        if [ "$MODE" = default ]; then unlock .planning; notify "GOAL MET on $NIGHT_BR"; finish "goal met" 0; fi
+        # Modes own and free (v0.15): the finish check passing is a milestone. The
+        # night goes on with explorer rounds until stop_time, or until two rounds
+        # in a row land nothing more.
+        past_goal || milestone
+        last_judge
+        if [ "$XNOPROG" -ge 2 ]; then unlock .planning; finish "goal met; two explorer rounds in a row landed nothing more" 0; fi
+        # research is material, never a gate on the night: without a brief a
+        # decision is not taken, and the work that needs none goes on
+        research_round || true
+        xrc=0; explore_round || xrc=$?
+        if [ "$xrc" -eq 2 ]; then XNOPROG=$((XNOPROG+1)); last_save; fi
+        unlock .planning
+        case "$xrc" in
+          2) [ "$XNOPROG" -ge 2 ] && finish "goal met; the explorer found nothing more worth doing" 0 ;;
+          3) finish "goal met; explorer rounds used up ($MAX_XROUNDS)" 0 ;;
+          5) quota_wait explorer "$EXPLORERS" || finish "goal met; then $QREASON" 0 ;;
+        esac
+        # 0: new cards. 4: the explorer was set aside, the next pass takes the next name
+        continue
+      fi
+      checkpoint fail
+      last_judge
+      if [ "$NOPROG" -ge 2 ]; then
+        unlock .planning; notify "PLATEAU: two plan rounds landed nothing"
+        finish "plateau: two plan rounds in a row landed nothing" 6
+      fi
+      prc=0; plan_round || prc=$?
+      if [ "$prc" -eq 2 ]; then NOPROG=$((NOPROG+1)); last_save; fi
+      unlock .planning
+      case "$prc" in
+        1) notify "goal needs a human (STUCK)"; finish "planner: goal needs a human (runs/STUCK-$DATE.md)" 6 ;;
+        2) trail plan "planner produced no usable card" "see the rejected rows above" "runs/plan-$DATE-r$(cat "$ROUND_FILE")/" empty
+           [ "$NOPROG" -ge 2 ] && finish "plateau: planner produced no usable cards" 6 ;;
+        3) finish "plan rounds exhausted ($MAX_ROUNDS) — goal not met" 6 ;;
+        # nobody on the list is up: wait for quota when that can help, else end
+        5) quota_wait planner "$PLANNERS" || finish "$QREASON" 7 ;;
+      esac
+      # 0: new cards. 4: the planner was set aside, the next pass takes the next name
+      continue
     fi
     [ "$DRAIN" = yes ] && finish "board empty" 0
     tick "idle — no ready cards"; nap "$POLL"; continue
@@ -1789,11 +1822,18 @@ while :; do
 
   # test-first gate (PLAYBOOK §2): a check: command the runner runs, or a test named
   # on the card, or spike: true. (A word match, so "latest" no longer counts.)
-  if [ -z "$CHK" ] && [ "$(fm_get "$CARDSNAP" spike)" != "true" ] && ! grep -qiwE 'tests?|specs?' "$CARDSNAP"; then
-    fm_set "$CARD" status blocked
-    printf '\nAttempted: claim by runner\nFailed because: no check: command, no test named on the card, and spike is not true (PLAYBOOK §2)\nBlocked by: rule\nWould unblock: add check: <command that fails now and passes when done>, or a failing-test criterion in Done-when\n' >> "$CARD"
-    tick "refused $ID: test-first gate (PLAYBOOK §2)"
-    trail claim "refused $ID" "test-first gate: no check, no test named, not a spike" "work/$ID.md" blocked
+  cwhy=""
+  if ! check_reads "$CHK"; then
+    cwhy=$CHECK_BROKEN; cshort="its check: is not valid shell"; cfix="a check: that runs with sh -c"
+  elif [ -z "$CHK" ] && [ "$(fm_get "$CARDSNAP" spike)" != "true" ] && ! grep -qiwE 'tests?|specs?' "$CARDSNAP"; then
+    cwhy="no check: command, no test named on the card, and spike is not true (PLAYBOOK §2)"
+    cshort="test-first gate (PLAYBOOK §2)"; cfix="add check: <command that fails now and passes when done>, or a failing-test criterion in Done-when"
+  fi
+  if [ -n "$cwhy" ]; then
+    fm_set "$CARD" status blocked; fm_set "$CARD" updated "$DATE"
+    printf '\nAttempted: claim by runner\nFailed because: %s\nBlocked by: rule\nWould unblock: %s\n' "$cwhy" "$cfix" >> "$CARD"
+    tick "refused $ID: $cshort"
+    trail claim "refused $ID" "$cwhy" "work/$ID.md" blocked
     rm -f "$CARDSNAP"; release; continue
   fi
   fm_set "$CARD" owner "$AGENT"
@@ -2253,6 +2293,9 @@ while :; do
       if [ "$vedit" = yes ]; then
         VLEVEL=verifier-blocked; why="the verifier edited tracked files; its verdict was thrown away"; break
       fi
+      # A CLI can exit 0 and say only in its JSON that the call failed (is_error), on a
+      # session limit for example. With no verdict that is a failed call, not a verdict.
+      if [ "$rcv" -eq 0 ] && [ -z "$(h_level "$VP")" ] && [ "$(cli_stop "$VOUT")" = error ]; then rcv=98; fi
       if [ "$rcv" -ne 0 ]; then
         # keep the failed call's output: the next agent writes the same file
         cp "$VOUT" "$WS/runs/$ID-verify$N-$VAG.out" 2>/dev/null || true
@@ -2271,7 +2314,9 @@ while :; do
           if [ "$vnext" = yes ]; then mark_down "$VAG" 0 "the verifier's CLI stopped answering ($PROBE_WHY)"; continue; fi
           VPARK="the verifier CLI ($VAG) stopped answering ($PROBE_WHY) — $PROBE_FIX"; break
         fi
-        VTRIED="$VTRIED $VAG"; VWHY="the verifier CLI ($VAG) exited $rcv"; continue
+        VTRIED="$VTRIED $VAG"; VWHY="the verifier CLI ($VAG) exited $rcv"
+        [ "$rcv" -ne 98 ] || VWHY="the verifier CLI ($VAG) reported an error and gave no verdict"
+        continue
       fi
       VLEVEL=$(h_level "$VP"); why=$(md_body "$VP" Findings 1)
       if [ -z "$VLEVEL" ]; then
@@ -2293,7 +2338,7 @@ while :; do
     else VBLOCKS=0; fi
     trail verify "$VAG judged $ID: $VLEVEL" "needs $NEED${RTAG:+; risk tag $RTAG}; ${why:-}" "runs/handoffs/$ID-verify$N.md" "$PASS"
     if [ "$VBLOCKS" -ge 2 ]; then
-      TRAIL_LANE=$AGENT sh "$WS/scripts/andon.sh" raise "verifier $VAG blocked on two cards in a row (last: $why) — its harness is broken, every card would land unverified" >/dev/null 2>&1 || true
+      TRAIL_LANE=$AGENT TRAIL_DATE=$DATE sh "$WS/scripts/andon.sh" raise "verifier $VAG blocked on two cards in a row (last: $why) — its harness is broken, every card would land unverified" >/dev/null 2>&1 || true
       trail andon "stopped the night" "two verifier-blocked verdicts in a row" "runs/handoffs/$ID-verify$N.md" ANDON
     fi
   elif [ "$GOAL_MODE" = yes ] && [ "$CHECKED" != yes ]; then

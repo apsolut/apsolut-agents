@@ -50,6 +50,30 @@ s_shellcheck() {
   elif command -v uvx >/dev/null 2>&1; then uvx -q --from shellcheck-py shellcheck -s sh -S error install.sh template/scripts/*.sh tests/*.sh
   else echo "neither shellcheck nor uvx is installed"; return 3; fi
 }
+s_shared() {
+  ref=""
+  for f in runner.sh delegate.sh worktree.sh doctor.sh status.sh; do
+    def=$(grep -A1 '^fm_get() {' "template/scripts/$f" || true)
+    [ -n "$def" ] || { echo "no fm_get() in template/scripts/$f"; return 1; }
+    if [ -z "$ref" ]; then ref=$def
+    elif [ "$def" != "$ref" ]; then echo "fm_get() drifted in template/scripts/$f"; return 1; fi
+  done
+  eval "$ref"
+  printf '%b' '---\r\nid: T-01  # trailing\r\ncheck: grep -q "# Title" README.md\r\nserves: "## Final product means"\r\nsource: https://example.invalid/1#issuecomment-2\r\nshell: echo $# ${#x} # comment\r\nempty: # only comment\r\nquoted: "a#b" # end\r\n---\r\nid: body-ignored\r\n' > "$TMP/card.md"
+  [ "$(fm_get "$TMP/card.md" id)" = "T-01" ] || { echo "id parse failed"; return 1; }
+  [ "$(fm_get "$TMP/card.md" check)" = 'grep -q "# Title" README.md' ] || { echo "quoted # failed: $(fm_get "$TMP/card.md" check)"; return 1; }
+  [ "$(fm_get "$TMP/card.md" serves)" = '"## Final product means"' ] || { echo "serves ## failed"; return 1; }
+  [ "$(fm_get "$TMP/card.md" source)" = "https://example.invalid/1#issuecomment-2" ] || { echo "url #fragment failed"; return 1; }
+  [ "$(fm_get "$TMP/card.md" shell)" = 'echo $# ${#x}' ] || { echo "shell \$# failed: $(fm_get "$TMP/card.md" shell)"; return 1; }
+  [ -z "$(fm_get "$TMP/card.md" empty)" ] || { echo "comment-only value not empty"; return 1; }
+  [ "$(fm_get "$TMP/card.md" quoted)" = '"a#b"' ] || { echo "quoted no-space # failed"; return 1; }
+  nc_r=$(sed -n '/^no_credit() {/,/^}/p' template/scripts/runner.sh | sed 's/^[[:space:]]*//')
+  nc_d=$(sed -n '/^  no_credit() {/,/^  }/p' template/scripts/delegate.sh | sed 's/^[[:space:]]*//')
+  [ -n "$nc_r" ] && [ "$nc_r" = "$nc_d" ] || { echo "no_credit() drifted between runner.sh and delegate.sh"; return 1; }
+  th_r=$(grep -oE "'rate\.\?limit[^']+'" template/scripts/runner.sh || true)
+  th_d=$(grep -oE "'rate\.\?limit[^']+'" template/scripts/delegate.sh || true)
+  [ -n "$th_r" ] && [ "$th_r" = "$th_d" ] || { echo "throttle pattern drifted between runner.sh and delegate.sh"; return 1; }
+}
 s_labels() {
   find template -name '*.md' > "$TMP/md"; [ -s "$TMP/md" ] || { echo "found no .md file under template/"; return 1; }
   bad=0; while read -r f; do grep -q "apsolut-agents: tier=" "$f" || { echo "no tier label: $f"; bad=1; }; done < "$TMP/md"
@@ -164,6 +188,7 @@ s_planted() { env -u VERIFIER_CMD sh tests/planted-faults.sh; }
 echo "gate — $ROOT"
 step "every script parses" s_syntax
 step "shellcheck finds no error" s_shellcheck
+step "shared frontmatter and CLI error rules match" s_shared
 step "every template .md has a tier label" s_labels
 step "no stale locks/ reference in template/" s_locks
 step "nothing of this repo leaks into template/" s_leak

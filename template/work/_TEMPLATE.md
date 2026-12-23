@@ -12,7 +12,7 @@ risk: []                 # [api-contract, schema, pii, money, ui] — see PLAYBO
                          # in HEARTBEAT risk_tags sends the card to the stronger verifier.
 spike: false             # true = research/docs card; waives the night test-first gate
 verify: test             # minimum independent verdict: live | test | typecheck (HEARTBEAT verify_level if absent)
-check:                   # one command the RUNNER runs: must fail before the change, pass after (no # in it)
+check:                   # one command the RUNNER runs: must fail before the change, pass after (no " #" inside quotes)
 verified: null           # set by runner.sh: the verifier's verdict, self:<level>, blocked,
                          # unverified or risk-unverified
 integrated: null         # set by runner.sh in goal mode: the night branch this card was merged into
