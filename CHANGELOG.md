@@ -3,7 +3,7 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
-## Unreleased
+## v0.21.0 — 2026-12-24
 
 ### Added
 - **Cold-walk check and coupling/legacy-path hints at setup.** `INSTALL.md` §1b adds a
