@@ -446,4 +446,40 @@ check "exit 7 (waiting on quota), no Andon" '[ "$RC" -eq 7 ] && grep -q "reason:
 check "the green card goes back with its attempt, not marked as judged" 'grep -q "^status: waiting" "$W/work/T-01.md" && ! grep -q "^verified: blocked" "$W/work/T-01.md" && [ "$(cat "$W/runs/.attempts-$(D)-T-01")" = 0 ]'
 fi
 
-suite_end long-night 123
+if want L26; then
+echo "[L26] explorer serves: and refs: gates: whole-line quotes, forbidden sections, resolved observations, no brief overwrite"
+T=$(mktemp -d); TMPS="$TMPS $T"
+eval "$(grep -A1 '^fm_get() {' "$RUNNER")"
+eval "$(sed -n '/^goal_serves_ok() {/,/^}/p; /^brief_obs_ok() {/,/^}/p; /^xcard_ok() {/,/^}/p; /^refs_block() {/,/^}/p' "$RUNNER")"
+GOALF="$T/GOAL.md"; RDIR="$T/rdir"; WS="$T/ws"; DATE="2026-12-24"; MODE=free; RESEARCHERS=faker
+mkdir -p "$RDIR" "$WS/runs"
+printf 'goal: ship the reader safely\r\ndone_cmd: test -f a.txt\r\n\r\n## Final product means\r\n- Never delete customer records\r\n- d.txt and e.txt exist for the reader\r\n\r\n## Out of scope tonight\r\n- Export customer records to CSV\r\n\r\n## Must not change\r\n- Audit trail rows remain append-only\r\n\r\n## Decisions the human owns\r\n- Changing the billing currency\r\n' > "$GOALF"
+check "whole goal lines match (with or without bullet, CRLF, and Must not change)" 'goal_serves_ok "Never delete customer records" && goal_serves_ok "- Never delete customer records" && goal_serves_ok "Audit trail rows remain append-only"'
+check "a substring that drops a negation is refused" '! goal_serves_ok "delete customer records"'
+check "Out of scope tonight and Decisions the human owns return forbidden (2)" 'rc1=0; goal_serves_ok "Export customer records to CSV" || rc1=$?; rc2=0; goal_serves_ok "Changing the billing currency" || rc2=$?; [ "$rc1" -eq 2 ] && [ "$rc2" -eq 2 ]'
+
+printf '# Pricing\n\n## Observations\n1. First — no link here\n2. Second — real link — https://docs.stripe.com/api\n\n## Not taken\n- https://example.com/outside-observations\n' > "$RDIR/p.md"
+{ printf '# Long brief\n\n## Observations\n1. One — https://example.com/1\n'; i=0; while [ "$i" -lt 65 ]; do i=$((i+1)); echo "   detail line $i"; done; printf '2. Two past line 60 — https://example.com/deep-obs\n'; } > "$RDIR/long.md"
+check "brief_obs_ok requires a URL inside the numbered observation under ## Observations" '! brief_obs_ok "$RDIR/p.md" 1 && brief_obs_ok "$RDIR/p.md" 2 && ! brief_obs_ok "$RDIR/p.md" 999'
+mkc() { printf -- '---\nid: X-1\nrung: gap\nserves: "%s"\ndecides: %s\nrefs: %s\n---\n' "$1" "$2" "$3" > "$T/c.md"; }
+mkc "d.txt and e.txt exist for the reader" "pick short noun" "[p.md:999]"; w1=$(xcard_ok "$T/c.md" || true)
+mkc "d.txt and e.txt exist for the reader" "pick short noun" "[p.md:banana]"; w2=$(xcard_ok "$T/c.md" || true)
+mkc "d.txt and e.txt exist for the reader" "pick short noun" "[p.md]"; w3=$(xcard_ok "$T/c.md" || true)
+mkc "d.txt and e.txt exist for the reader" "pick short noun" "[p.md:2, missing.md:1]"; w4=$(xcard_ok "$T/c.md" || true)
+mkc "d.txt and e.txt exist for the reader" "pick short noun" "[p.md:1]"; w5=$(xcard_ok "$T/c.md" || true)
+mkc "d.txt and e.txt exist for the reader" "pick short noun" "[p.md:2, long.md:2]"; w6=$(xcard_ok "$T/c.md" && echo OK)
+check "xcard_ok rejects :999, :banana, unnumbered, partial missing, and unsourced obs, and accepts valid multi-refs" '[ -n "$w1" ] && [ -n "$w2" ] && [ -n "$w3" ] && [ -n "$w4" ] && [ -n "$w5" ] && [ "$w6" = OK ]'
+rb=$(refs_block "$T/c.md")
+check "refs_block delivers a cited observation past line 60 in full" 'printf "%s\n" "$rb" | grep -q "https://example.com/deep-obs"'
+
+setup "a.txt exists explorer-negdrop explorer-outscope explorer-decides explorer-badref explorer-askmore research-overwrite" 'test -f a.txt' "cmd_faker: sh $FAKE
+research_agent: faker"
+sed -i 's|^- <a user can.*|- Never delete customer records|; s|^- <what the night must not attempt.*|- Export customer records to CSV|' "$W/GOAL.md"
+goal_line
+card T-01 "make: a.txt"
+runm --mode free
+check "live run: dropped negation, Out of scope quote, and :999 ref are all refused" '[ "$RC" -eq 0 ] && grep -q "does not quote a line of GOAL.md" "$(TR)" && grep -q "quotes Out of scope tonight" "$(TR)" && grep -q "no reference, no decision" "$(TR)" && ! ls "$W"/work/X*.md >/dev/null 2>&1'
+check "live run: a second research round cannot overwrite an already-filed brief" 'grep -q "a brief with that name was already filed tonight" "$(TR)" && grep -q "https://docs.stripe.com/api" "$W/runs/research-$(D)/d-name.md" && ! grep -q "mutated" "$W/runs/research-$(D)/d-name.md"'
+fi
+
+suite_end long-night 131

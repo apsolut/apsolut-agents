@@ -46,7 +46,7 @@ case "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")" in "$(b
 esac
 [ "${APSOLUT_AGENT_DEPTH:-0}" = 0 ] || { echo "error: intake refused for a delegate — a worker does not write its own cards" >&2; exit 1; }
 command -v "$GH" >/dev/null 2>&1 || { echo "error: '$GH' not found — install the GitHub CLI and run 'gh auth login'" >&2; exit 1; }
-[ -d "$WS/work" ] || { echo "error: no work/ folder in $WS (Tier 2 is not installed)" >&2; exit 1; }
+[ -d "$WS/work" ] || { echo "error: no work/ folder in $WS" >&2; exit 1; }
 
 # open issues that carry the label, oldest first
 LABELLED=$("$GH" issue list --state open --label "$LABEL" --limit 100 --json number --jq '.[].number') || {

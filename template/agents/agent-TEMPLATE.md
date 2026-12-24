@@ -23,5 +23,5 @@ Keep it honest and specific.
 
 ## Standing agreements I hold
 - I push only when the human asks in that session, or `PROJECT.md` says agents may. No push rule of my own here.
-- Respect HOLD; heads-up (Tier 2: INTENT) before hot-file edits; human-gate the one-way doors in `PROJECT.md`.
+- Respect HOLD; heads-up (INTENT) before hot-file edits; human-gate the one-way doors in `PROJECT.md`.
 - `<any project- or pairing-specific rules>`

@@ -106,7 +106,7 @@ for f in README.md INSTALL.md PROJECT.md PROTOCOL.md WORKTREES.md CLAUDE-SNIPPET
          agents/agent-TEMPLATE.md work/_TEMPLATE.md runs/README.md; do
   [ -f "$WS/$f" ] || continue
   head -5 "$WS/$f" | grep -q "apsolut-agents: tier=" || \
-    WARNINGS="${WARNINGS}- ⚠ \`$f\` is missing its tier label
+    WARNINGS="${WARNINGS}- ⚠ \`$f\` is missing its header label
 "
 done
 NEXTD=""
@@ -122,7 +122,7 @@ fi
 
 LOOSE=$(sh "$WS/scripts/worktree.sh" loose 2>/dev/null) || LOOSE="loose ends: could not look (run scripts/worktree.sh loose)"
 
-# --- render STATUS.md (Tier 2 file — only if it exists) ---------------------------
+# --- render STATUS.md (only if it exists) ----------------------------------------
 if [ -f "$WS/STATUS.md" ]; then
   cat > "$WS/STATUS.md" <<EOF
 <!-- apsolut-agents: tier=2 kind=generated -->

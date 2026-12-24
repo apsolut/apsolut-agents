@@ -9,7 +9,7 @@ Entry shape (keep it short — link to commits/files for detail):
 ```markdown
 ### <Agent> — <date> <optional topic>
 - <what you did / are asking / decided>
-- INTENT: <agent> editing <path> for <why>        # Tier 2 — before a large hot-file edit
+- INTENT: <agent> editing <path> for <why>        # before a large hot-file edit
 - SPAWN: <agent> → <branch> at <path>             # written by worktree.sh spawn
 - MERGED: <branch> → <default> (<hash>)           # done --merge only
 - REMOVED / JAR / REJECTED: <branch> …            # done without a merge

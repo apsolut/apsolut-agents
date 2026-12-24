@@ -1,5 +1,5 @@
 <!-- apsolut-agents: tier=2 kind=doc -->
-# NIGHTSHIFT — unattended overnight runs (Tier 2)
+# NIGHTSHIFT — unattended overnight runs
 
 _Runs task cards through the night with no human in the loop. Design reviewed blind
 by three models (Claude draft, Gemini + Grok reviews); the cuts they agreed on are
@@ -339,7 +339,7 @@ or "Decisions the human owns", edits a path under `protect:`, or moves the defau
 - **Tamper canary:** the runner checksums `HEARTBEAT.md`, `GOAL.md`, `prompts/` and
   `scripts/` around every agent call. An agent that edits the rules it runs under
   (they are reachable through `.primary`) raises the Andon and ends the night. This is
-  detection, not prevention. Prevention needs Docker lanes (FUTURE.md).
+  detection, not prevention. Prevention needs Docker lanes (see `FUTURE.md` in the upstream repo).
 
 ## Safety rails (structural)
 
@@ -416,5 +416,4 @@ the budget when one is set), and a live CLI probe, in one command. Exit 1 = do n
 
 v0: 3 supervised `--once` runs — zero double-claims, zero touches of the default
 branch, every green branch builds, a set budget respected. v1: 5 clean unattended solo
-nights. v2: add the second lane + `heartbeat.sh` (future — not shipped yet). Full rationale: the night-shift
-PRD in `runs/` (or `ideas/` while drafting).
+nights. v2: add the second lane + `heartbeat.sh` (future — not shipped yet).

@@ -1,9 +1,8 @@
 <!-- apsolut-agents: tier=2 kind=doc -->
-# WORKTREES — true concurrency (Tier 2)
+# WORKTREES — true concurrency
 
-_Only add this layer when 2–3 agents actually edit the **same day / same files**._
-_A solo or sequential project does not need it — delete `WORKTREES.md`, `STATUS.md`,
-`work/`, `scripts/worktree.sh` and rely on `agent-log.md` + `PROJECT_STATE`._
+_Use when 2–3 agents edit the **same day / same files**. A solo or sequential session
+can work on the primary checkout and rely on `agent-log.md` + `PROJECT_STATE`._
 
 Think **air-traffic control, not group chat**: each concurrent agent gets its own
 isolated checkout (a `git worktree`), while all coordination stays in ONE place.
@@ -173,7 +172,7 @@ worktree. They are committed only from there, on the default branch — typicall
 concurrent commits; simultaneous appends to the log remain the same social-trust
 deal as always (fine at 2–3 cooperative agents).
 
-## 5. INTENT (lives here, Tier 2 only)
+## 5. INTENT (before hot-file edits)
 
 Before a large edit to a **hot file** (see `PROJECT.md`), drop one line in the log:
 `INTENT: <agent> editing <path> for <why>`. Release it at session end. A dangling
@@ -201,7 +200,7 @@ them), `--upto goal` up to the commit where the finish check first passed, and
 `--upto <commit>` up to any commit on the branch. The branch and its worktree are
 kept, so what came after is still there to review, and a later `--merge` lands it.
 
-## 8. Session checklist (Tier 2)
+## 8. Session checklist
 
 ```
 [ ] sh scripts/status.sh — anything writing / need-feedback for me? stale flags?

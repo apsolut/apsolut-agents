@@ -48,7 +48,8 @@ rest. After that there are no commands to learn. Say it in your own words:
 
 *For the AI: clone this repo to a temporary folder outside the project and run
 `sh install.sh <project> --wire` from there. Then follow `.apsolut-agents/INSTALL.md`,
-section 1b. Fill in `PROJECT.md`, and `green_cmd:` in `HEARTBEAT.md`, from what the project
+section 1b. Fill in `PROJECT.md` (ask what needs a human and what outside the repo
+depends on it), and `green_cmd:` in `HEARTBEAT.md`, from what the project
 really uses, and show the human both. Run `doctor.sh` and explain in plain words what it
 finds. Tell the human that workers run without asking for permission and that spend caps
 are off. Do not commit, push or start a run until the human says so.*
@@ -307,22 +308,7 @@ upgrade; `VERSION` records what you're on. After an upgrade, run `doctor.sh`: yo
 
 </details>
 
-## The tier model
-
-<details>
-<summary>Show the three tiers</summary>
-
-| Tier | Use when | Adds |
-|---|---|---|
-| **0 — Core** | any project, even solo | one log, one state file, agent charters, `status.sh` + `session-end.sh` |
-| **1 — Long-run** | weeks-long work | protocol, decision register, `runs/` for subagent fan-outs, log archiving |
-| **2 — Concurrent** | 2–3 agents, same day/same files | **git-worktree multiplexing** (`WORKTREES.md`, `worktree.sh`), **agent-drives-agent delegation** (`DELEGATION.md`, `delegate.sh`), **unattended nights** (`NIGHTSHIFT.md`, `runner.sh`, `doctor.sh`), cards from GitHub issues (`intake.sh`), work files, generated `STATUS.md` |
-
-Start at Tier 0. Golden rule: don't build Tier 2 before concurrent edits actually hurt.
-
-</details>
-
-## How Tier-2 concurrency works (30 seconds)
+## How worktree concurrency works (30 seconds)
 
 <details>
 <summary>Show how</summary>
@@ -338,7 +324,7 @@ The log and state never fork — that's the whole trick. Spec: [`template/WORKTR
 
 </details>
 
-## Agents drive other agents (Tier 2)
+## Agents drive other agents
 
 Any agent in the roster can run any other agent's CLI as a subordinate worker and stay
 in charge of it — Claude driving Grok, Grok driving Claude, either driving Codex or

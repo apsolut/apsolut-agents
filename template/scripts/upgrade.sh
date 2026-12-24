@@ -57,7 +57,7 @@ NEW=$(cat "$TMP"/apsolut-agents-*/VERSION 2>/dev/null) || NEW=""
 NEW=$(printf '%s' "$NEW" | tr -d ' \r\n')
 [ -n "$NEW" ] || NEW=$TAG
 
-kind_of() { head -5 "$1" 2>/dev/null | sed -n 's/.*apsolut-agents: tier=[0-9ref]* kind=\([a-z]*\).*/\1/p' | head -1; }
+kind_of() { head -5 "$1" 2>/dev/null | sed -n 's/.*apsolut-agents:[[:space:]]*\(tier=[0-9ref]*[[:space:]]*\)\{0,1\}kind=\([a-z]*\).*/\2/p' | head -1; }
 
 put_file() { # put_file <src-path> <dest-rel> <verb>
   if [ "$DRY" = yes ]; then
@@ -95,8 +95,7 @@ if [ "$DRY" = yes ]; then
 else
   printf '%s\n' "$NEW" > "$WS/VERSION"
   echo "upgraded: $CUR → $NEW"
-  echo "notes: if this project chose a lower tier, delete higher-tier additions (labels on"
-  echo "line 1); re-run sh $WS/scripts/status.sh to regenerate the board."
+  echo "tip: re-run sh $WS/scripts/status.sh to regenerate the board."
 fi
 
 exit 0

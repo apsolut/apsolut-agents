@@ -74,7 +74,7 @@ VER=$(printf '%s' "$VER" | tr -d ' \r\n')
 [ -n "$VER" ] || VER=$VERFALLBACK
 
 kind_of() { # read the kind= from a file's first 5 lines; empty if unlabeled
-  head -5 "$1" 2>/dev/null | sed -n 's/.*apsolut-agents: tier=[0-9ref]* kind=\([a-z]*\).*/\1/p' | head -1
+  head -5 "$1" 2>/dev/null | sed -n 's/.*apsolut-agents:[[:space:]]*\(tier=[0-9ref]*[[:space:]]*\)\{0,1\}kind=\([a-z]*\).*/\2/p' | head -1
 }
 
 mkdirs() { # mirror the payload's directory tree into $DEST
@@ -111,9 +111,8 @@ if [ "$REFRESH" = no ]; then
     echo
     echo "Next (see $DEST/INSTALL.md):"
     echo "  1. Fill in .apsolut-agents/PROJECT.md (commands, hot files, human gates, roster)"
-    echo "  2. Delete the tiers you don't need (tier labels are on line 1 of every file)"
-    echo "  3. Fill the narrative in state/PROJECT_STATE.md, then: sh .apsolut-agents/scripts/status.sh"
-    [ "$WIRE" = yes ] || echo "  4. Paste CLAUDE-SNIPPET.md into your CLAUDE.md / AGENTS.md (or rerun with --wire)"
+    echo "  2. Fill the narrative in state/PROJECT_STATE.md, then: sh .apsolut-agents/scripts/status.sh"
+    [ "$WIRE" = yes ] || echo "  3. Paste CLAUDE-SNIPPET.md into your CLAUDE.md / AGENTS.md (or rerun with --wire)"
   fi
 else
   [ -d "$DEST" ] || { echo "error: $DEST does not exist — run without --refresh to install" >&2; exit 1; }

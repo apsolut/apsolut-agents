@@ -190,11 +190,16 @@ EOF
       echo "- Should the reader get a summary too? I would pick: no." > "$stage/QUESTIONS.md"
     fi
     if has explorer-offgoal; then xcard "$n-2" z.txt gap "a line the goal never had" ""; fi
+    if has explorer-negdrop; then xcard "$n-4" nd.txt gap "delete customer records" ""; fi
+    if has explorer-outscope; then xcard "$n-5" os.txt gap "Export customer records to CSV" ""; fi
+    case "$next" in *r1-*) if has explorer-askmore; then echo "How should d.txt be named?" > "$stage/RESEARCH.md"; fi ;; esac
     dec=""; refs="[]"
     if has explorer-decides; then
       dec="call the file d.txt, the short name"
       # a brief on the list is cited: the decision rests on it
-      if has "d-name.md"; then refs="[d-name.md:1]"; fi
+      if has explorer-badref; then refs="[d-name.md:999]"
+      elif has explorer-partref; then refs="[d-name.md:1, missing.md:2]"
+      elif has "d-name.md"; then refs="[d-name.md:1]"; fi
     fi
     xcard "$next" d.txt gap "$line" "$dec" "$refs"
     if has explorer-variant; then xcard "$n-3" v.txt variant "$line" ""; fi
@@ -212,6 +217,8 @@ EOF
   mkdir -p "$stage"
   if has research-nosource; then
     printf '# What should the file be called?\nserves: "d.txt and e.txt exist for the reader"\n\n## Observations\n1. Everyone — short names are nicer\n\n## Pattern to take\nPrimary: nobody in particular\n' > "$stage/d-name.md"
+  elif has research-overwrite && has "d-name.md"; then
+    printf '# Mutated brief\n\n## Observations\n1. Other — changed later — https://example.com/mutated\n' > "$stage/d-name.md"
   else
     printf '# What should the file be called?\nserves: "d.txt and e.txt exist for the reader"\n\n## Observations\n1. Stripe — names its API objects with one short noun — https://docs.stripe.com/api\n2. Intercom — uses the same noun in the app and the API — https://developers.intercom.com/docs\n\n## Pattern to take\nPrimary: Stripe (observation 1) — one short noun\nSecondary: none\n\n## Not taken\n- long descriptive names\n- No text, brand, images or code are copied.\n' > "$stage/d-name.md"
   fi

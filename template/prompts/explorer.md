@@ -74,7 +74,7 @@ files:
 - [ ] Green per PROJECT.md
 
 ## Notes
-<pointers: existing code to imitate (paths), traps, why this card exists>
+<pointers: existing code to imitate (paths), misleading legacy paths to skip, coupled files that must move together, traps>
 
 A question only the human can answer goes to {{STAGE}}/QUESTIONS.md, one per line, with what you would pick and why. Do not turn it into a card.
 

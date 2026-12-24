@@ -1,5 +1,5 @@
 <!-- apsolut-agents: tier=1 kind=doc -->
-# PLAYBOOK — what makes projects land (Tier 1)
+# PLAYBOOK — what makes projects land
 
 _Every rule here is enforced by a script, checkable on a card, or deliberately absent.
 Prose-only process died in the field (a mandatory session block was used 0 of 52 times

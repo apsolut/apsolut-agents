@@ -59,7 +59,7 @@ timeout -k 1 5 true >/dev/null 2>&1 || fail "timeout is not GNU coreutils timeou
 echo "[heartbeat]"
 GREEN=""; CAPS=off
 if [ ! -f "$HB" ]; then
-  warn "no HEARTBEAT.md — nights/delegation (Tier 2) unavailable"
+  warn "no HEARTBEAT.md — nights/delegation unavailable"
 else
   GREEN=$(cfg green_cmd)
   case "$GREEN" in

@@ -1,11 +1,12 @@
 <!-- apsolut-agents: tier=2 kind=doc -->
-# prompts/ — the role prompts Night Shift renders (Tier 2)
+# prompts/ — the role prompts Night Shift renders
 
 `runner.sh` fills `{{KEY}}` placeholders from files and passes the result to the
 role's CLI. Lines that carry the `apsolut-agents: tier=` marker are stripped. These
 files are `kind=doc`, so `upgrade.sh` overwrites them. To change a rule for one
-project, change the card, `GOAL.md` or `PROJECT.md` (agents read all three), not the
-prompt.
+project, put it in `GOAL.md` or on the card (`runner.sh` renders those into role
+prompts; interactive sessions also read `PROJECT.md` and carry its rules onto cards),
+not in the prompt.
 
 | file | role | runs | writes (only) |
 |---|---|---|---|

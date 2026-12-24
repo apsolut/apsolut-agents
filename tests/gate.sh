@@ -83,10 +83,64 @@ s_shared() {
     ! for_min "$bad" >/dev/null 2>&1 || { echo "for_min accepted invalid '$bad'"; return 1; }
   done
 }
-s_labels() {
-  find template -name '*.md' > "$TMP/md"; [ -s "$TMP/md" ] || { echo "found no .md file under template/"; return 1; }
-  bad=0; while read -r f; do grep -q "apsolut-agents: tier=" "$f" || { echo "no tier label: $f"; bad=1; }; done < "$TMP/md"
+s_inventory() {
+  # INSTALL.md §5 must list find template -type f one to one, with matching kind= labels.
+  tr -d '\r' < template/INSTALL.md | awk '
+    /^## 5\./ { on=1; next }
+    /^## 6\./ { on=0 }
+    on && /^\| `[^`]+` \|/ {
+      line=$0; sub(/^\| `/, "", line)
+      p=line; sub(/` \|.*/, "", p)
+      rest=line; sub(/^[^`]+` \|[[:space:]]*/, "", rest)
+      k=rest; sub(/[[:space:]]*\|.*/, "", k)
+      print p "\t" k
+    }
+  ' > "$TMP/tbl_raw"
+  [ -s "$TMP/tbl_raw" ] || { echo "could not parse INSTALL.md §5 table"; return 1; }
+  cut -f1 "$TMP/tbl_raw" | LC_ALL=C sort > "$TMP/tbl_paths"
+  LC_ALL=C sort -u "$TMP/tbl_paths" > "$TMP/tbl_uniq"
+  diff -u "$TMP/tbl_uniq" "$TMP/tbl_paths" || { echo "duplicate path in INSTALL.md §5"; return 1; }
+  LC_ALL=C sort "$TMP/tbl_raw" > "$TMP/tbl"
+  ( cd template && find . -type f | sed 's|^\./||' | LC_ALL=C sort ) > "$TMP/disk_paths"
+  [ -s "$TMP/disk_paths" ] || { echo "found no files under template/"; return 1; }
+  : > "$TMP/disk_raw"
+  bad=0
+  while IFS= read -r p; do
+    # existing installed copies of upgrade.sh parse `apsolut-agents: tier=<...> kind=<...>`
+    k=$(head -5 "template/$p" | tr -d '\r' | sed -n 's/.*apsolut-agents: tier=[0-9ref]* kind=\([a-z]*\).*/\1/p' | head -1)
+    if [ -z "$k" ]; then
+      case "$p" in
+        LICENSE|archive/.gitkeep) k="—" ;;
+        *) echo "missing or malformed tier=/kind= label in first 5 lines: template/$p"; bad=1; k="MISSING" ;;
+      esac
+    fi
+    printf '%s\t%s\n' "$p" "$k" >> "$TMP/disk_raw"
+  done < "$TMP/disk_paths"
+  [ "$bad" -eq 0 ] || return 1
+  LC_ALL=C sort "$TMP/disk_raw" > "$TMP/disk"
+  diff -u "$TMP/disk" "$TMP/tbl" || { echo "INSTALL.md §5 does not match template/ (path or kind)"; return 1; }
+  # every literal scripts/<name>.sh or prompts/<name>.md named in template/ must exist (case-exact)
+  while IFS= read -r tf; do
+    refs=$(tr -d '\r' < "template/$tf" | grep -oE '(scripts/[A-Za-z0-9._-]+\.sh|prompts/[A-Za-z0-9._-]+\.md)' || true)
+    for r in $refs; do
+      grep -Fxq -- "$r" "$TMP/disk_paths" || { echo "template/$tf references missing template/$r"; bad=1; }
+    done
+  done < "$TMP/disk_paths"
   return $bad
+}
+s_keepout() {
+  kf=${KEEPOUT_FILE:-.apsolut/keep-out.txt}
+  [ -r "$kf" ] || { echo "cannot read $kf"; return 1; }
+  tr -d '\r' < "$kf" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^#/d; /^$/d' > "$TMP/ko"
+  [ -s "$TMP/ko" ] || return 0
+  krc=0; git grep --untracked -I -niwF -f "$TMP/ko" -- . > "$TMP/ko_hits" 2>&1 || krc=$?
+  [ "$krc" -ne 1 ] || return 0
+  if [ "$krc" -eq 0 ]; then
+    echo "keep-out phrase matched (content suppressed):"
+    sed 's/^\([^:]*:[0-9][0-9]*\):.*/  \1/' "$TMP/ko_hits" | LC_ALL=C sort -u
+    return 1
+  fi
+  echo "git grep failed (exit $krc)"; return 1
 }
 s_locks() { none '/^template\/(WORKTREES\.md|reference\/)/d' -rnE "locks/" template --include=*.md; }
 # this repo's own names and dates do not belong in what others install; a dated field
@@ -198,7 +252,8 @@ echo "gate — $ROOT"
 step "every script parses" s_syntax
 step "shellcheck finds no error" s_shellcheck
 step "shared frontmatter and CLI error rules match" s_shared
-step "every template .md has a tier label" s_labels
+step "INSTALL.md §5 matches template/ and labels" s_inventory
+[ -z "${KEEPOUT_FILE:-}" ] && [ ! -e .apsolut/keep-out.txt ] || step "nothing from keep-out.txt leaks" s_keepout
 step "no stale locks/ reference in template/" s_locks
 step "nothing of this repo leaks into template/" s_leak
 step "start-up reading stays small" s_startup

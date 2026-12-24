@@ -41,4 +41,4 @@ updated: <date>
 - [ ] Green per PROJECT.md (tests / typecheck / lint)
 
 ## Notes
-<questions when need-feedback; decisions; links>
+<code to imitate by path; misleading legacy paths to skip; coupled files; questions when need-feedback; links>

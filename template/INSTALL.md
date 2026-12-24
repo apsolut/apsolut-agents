@@ -80,34 +80,32 @@ the release tarball has LF, so cross-comparing sources flags every file.
 
 ### 1b. Then, either way
 
-1. Open **`PROJECT.md`** and fill in the blanks (build/test commands, hot files,
-   what needs a human, deploy). This is the only place with project specifics.
-2. Delete the tiers you don't need (see §2).
-3. Fill in the narrative sections of **`state/PROJECT_STATE.md`** with where the
+1. Open **`PROJECT.md`** and fill in the blanks (build/test commands, hot files and
+   what changes with them, what outside this repo depends on a path/command/format
+   here, what needs a human, deploy). To spot real hot files from git history:
+   ```sh
+   git log --since='3 months ago' --name-only --format= | sed '/^$/d' | sort | uniq -c | sort -rn | head -15
+   ```
+2. Fill in the narrative sections of **`state/PROJECT_STATE.md`** with where the
    project is right now, then run `sh .apsolut-agents/scripts/status.sh` to generate
    the facts.
-4. If you skipped `--wire`: paste the contents of **`CLAUDE-SNIPPET.md`** into your
+3. If you skipped `--wire`: paste the contents of **`CLAUDE-SNIPPET.md`** into your
    project's `CLAUDE.md` / `AGENTS.md` so every agent bootstraps automatically — or
    paste the §3 prompt per session by hand.
+4. **Cold walk check:** open a fresh agent session with no chat history and ask what
+   "green" means, what requires the human, and what must not be changed. Anything it
+   guesses wrong is a missing line in `PROJECT.md`.
 
 That's it. Agents now have one place to read state and talk.
 
-## 2. Pick your tier (delete the rest)
+## 2. One workspace, loaded on demand
 
-Start as small as the project. Add a layer only when the pain is real.
-
-| Tier | Use when | Keep these files |
-|---|---|---|
-| **0 — Core** | Any project, even solo / one agent at a time | `README.md`, `PROJECT.md`, `agent-log.md`, `agents/`, `state/PROJECT_STATE.md`, `scripts/status.sh`, `scripts/session-end.sh`, `CLAUDE-SNIPPET.md` |
-| **1 — Long-run** | Weeks-long, or history won't fit in one context | + `PROTOCOL.md`, `PLAYBOOK.md`, `decisions/DECISIONS.md`, `runs/`, `archive/` |
-| **2 — Concurrent** | 2–3 agents editing the **same day / same files** | + `WORKTREES.md`, `STATUS.md`, `work/`, `scripts/worktree.sh`, `NIGHTSHIFT.md`, `HEARTBEAT.md`, `scripts/runner.sh`, `DELEGATION.md`, `scripts/delegate.sh` |
-
-Deleting a tier is safe — every file carries a machine-readable label on line 1:
-`<!-- apsolut-agents: tier=<0|1|2> kind=<doc|instance|generated> -->`. When unsure,
-start at Tier 0; you can add layers later without rework.
-
-> Golden rule (from hard experience): **do not build Tier 2 before concurrent edits
-> actually hurt.** Coordination machinery you don't need is pure friction.
+Install the whole folder and leave all files in place. Every session starts by reading
+only **`README.md`**, **`PROJECT.md`**, **`state/PROJECT_STATE.md`**, and the tail of
+**`agent-log.md`** (under 1,000 words in total). The rest — worktrees, delegation, Night
+Shift, role prompts, and scripts — sits on disk at **zero token cost** until a task in
+`README.md` sends an agent there, and `upgrade.sh` keeps the whole set current without
+manual cleanup.
 
 ## 3. Bootstrap prompt (paste to each agent, once per session)
 
@@ -123,7 +121,7 @@ Before doing anything, read in order:
 5. Your own .apsolut-agents/agents/agent-<you>.md — first session: create it from
    agent-TEMPLATE.md and add your roster row in PROJECT.md before your first task.
 Then follow the workspace rules: talk in agent-log.md (append-only), respect HOLD,
-note in the log what you're editing when another agent is active (Tier 2: INTENT),
+note in the log what you're editing when another agent is active (INTENT),
 and end your session with a "### <you> — <date> — PUSHED|HOLD|FAILED" heading, then
 run: sh .apsolut-agents/scripts/session-end.sh <you> <TOKEN>. Do not push unless the human asked for it in this session or PROJECT.md says agents may.
 ```
@@ -143,43 +141,54 @@ looks at the HOLD only, and git can be told to skip hooks: a net, not a wall.
 
 ## 5. What's in the box
 
-| File | Tier | Kind | Purpose |
-|---|---|---|---|
-| `README.md` | 0 | doc | Agent entry point + file map + roster |
-| `INSTALL.md` | 0 | doc | This file |
-| `PROJECT.md` | 0 | instance | **The only stack-specific file** — you fill it in |
-| `CLAUDE-SNIPPET.md` | 0 | doc | Paste-into-`CLAUDE.md` bootstrap block |
-| `agent-log.md` | 0 | instance | The live conversation (append-only) |
-| `agents/agent-TEMPLATE.md` | 0 | doc | Copy per agent → `agent-claude.md`, `agent-grok.md`, … |
-| `state/PROJECT_STATE.md` | 0 | instance | Save-game — generated facts + hand-written narrative |
-| `scripts/status.sh` | 0 | doc | Renders `STATUS.md` + the state facts block from git |
-| `scripts/session-end.sh` | 0 | doc | Verifies end token, compacts log, refreshes facts |
-| `scripts/push-lock.sh` | 0 | doc | Optional: `on` makes git refuse a push while a HOLD is set |
-| `scripts/upgrade.sh` | 0 | doc | Self-upgrade from GitHub — no source clone needed |
-| `VERSION` | 0 | generated | Installed release — written by install/upgrade |
-| `.gitignore` | 0 | doc | Ignores the `.primary` worktree pointer |
-| `PROTOCOL.md` | 1 | doc | Long-run rules: sessions, compaction, decisions, runs |
-| `PLAYBOOK.md` | 1 | doc | Delivery practices: small batches, card contract, risk tags |
-| `decisions/DECISIONS.md` | 1 | instance | Durable "why" record (grep it, don't read it whole) |
-| `runs/README.md` | 1 | doc | Where subagent fan-out results land |
-| `archive/` | 1 | — | Rotated old `agent-log` slices |
-| `WORKTREES.md` | 2 | doc | True concurrency: per-agent git worktrees |
-| `NIGHTSHIFT.md` | 2 | doc | Unattended overnight runs — rules + morning ritual |
-| `DELEGATION.md` | 2 | doc | Agent drives another agent's CLI in-session — caps, loop, rails |
-| `HEARTBEAT.md` | 2 | instance | Night Shift + delegation policy: budgets, timeouts, agent commands |
-| `STATUS.md` | 2 | generated | At-a-glance board — rendered by `status.sh` |
-| `work/_TEMPLATE.md` | 2 | doc | One file per task — the ownership atom |
-| `scripts/worktree.sh` | 2 | doc | Spawn (push sealed) / review / list / where / land or clean up |
-| `scripts/runner.sh` | 2 | doc | Night Shift single-lane runner (see `NIGHTSHIFT.md`) |
-| `scripts/nightshift.sh` | 2 | doc | `runner.sh` with a live, coloured view of the lane and a summary at the end (same arguments, same exit code) |
-| `scripts/delegate.sh` | 2 | doc | `run`/`status`/`tail`/`stop` a delegated peer agent (see `DELEGATION.md`) |
-| `scripts/doctor.sh` | 2 | doc | Preflight before a night: tools, `HEARTBEAT.md` and its `cmd_` lines, roles, cards, green on a pristine worktree, a live CLI probe |
-| `scripts/intake.sh` | 2 | doc | Labelled GitHub issues → draft cards `work/GH-<n>.md` (needs `gh`) |
-| `scripts/andon.sh` | 2 | doc | `raise` / `clear` / `status`: stop every lane; only the human clears |
-| `scripts/trail.sh` | 2 | doc | Append one row to the night's decision trail |
-| `GOAL.md` | 2 | instance | The final product a night drives toward: `done_cmd`, planner, protected paths |
-| `prompts/` | 2 | doc | The role prompts `runner.sh` renders: worker, verifier, advisor, planner, review |
-| `reference/multi-agent-cli-foundations.md` | 1 | doc | Someday-maybe inbox/orchestrator architecture — reference only |
+| File | Kind | Purpose |
+|---|---|---|
+| `README.md` | doc | Agent entry point + file map + rules |
+| `INSTALL.md` | doc | This file |
+| `PROJECT.md` | instance | **The only stack-specific file** — you fill it in |
+| `CLAUDE-SNIPPET.md` | doc | Paste-into-`CLAUDE.md`/`AGENTS.md` bootstrap block |
+| `agent-log.md` | instance | The live conversation (append-only) |
+| `agents/agent-TEMPLATE.md` | doc | Copy per agent → `agent-claude.md`, `agent-grok.md`, … |
+| `state/PROJECT_STATE.md` | instance | Save-game — generated facts + hand-written narrative |
+| `.gitattributes` | doc | Keeps `scripts/*.sh` LF on Windows checkouts |
+| `.gitignore` | doc | Ignores the `.primary` worktree pointer and ephemeral outputs |
+| `LICENSE` | — | MIT license for the installed workspace files |
+| `PROTOCOL.md` | doc | Long-run rules: sessions, compaction, decisions, runs |
+| `PLAYBOOK.md` | doc | Delivery practices: small batches, card contract, risk tags |
+| `decisions/DECISIONS.md` | instance | Durable "why" record (grep it, don't read it whole) |
+| `runs/README.md` | doc | Where subagent fan-out results and night trails land |
+| `archive/.gitkeep` | — | Keeps `archive/` tracked for rotated old `agent-log` slices |
+| `reference/multi-agent-cli-foundations.md` | doc | Someday-maybe inbox/orchestrator architecture — reference only |
+| `WORKTREES.md` | doc | True concurrency: per-agent git worktrees |
+| `NIGHTSHIFT.md` | doc | Unattended runs — rules, time boxes, goal loop, morning ritual |
+| `DELEGATION.md` | doc | Agent drives another agent's CLI in-session — caps, loop, rails |
+| `HEARTBEAT.md` | instance | Night Shift + delegation policy: budgets, timeouts, agent commands |
+| `GOAL.md` | instance | The final product a night drives toward: `done_cmd`, planner, protected paths |
+| `STATUS.md` | generated | At-a-glance board — rendered by `status.sh` |
+| `work/_TEMPLATE.md` | doc | One file per task — the ownership atom |
+| `prompts/README.md` | doc | How `runner.sh` renders role prompts and collects outputs |
+| `prompts/worker.md` | doc | Implements one card in an isolated worktree |
+| `prompts/verifier.md` | doc | Independently proves or refutes a worker's change (read-only) |
+| `prompts/advisor.md` | doc | Diagnoses a failed attempt before retry (read-only) |
+| `prompts/planner.md` | doc | Writes the next cards toward `GOAL.md` when the predicate is red |
+| `prompts/explorer.md` | doc | Writes cards past `done_cmd` in modes `own` and `free` |
+| `prompts/researcher.md` | doc | Files sourced product-reference briefs in mode `free` |
+| `prompts/questions.md` | doc | Surfaces up to three pre-run product questions for `nightshift.sh` |
+| `prompts/review.md` | doc | End-of-run audit of the night's trail (read-only) |
+| `scripts/status.sh` | doc | Renders `STATUS.md` + the state facts block from git |
+| `scripts/session-end.sh` | doc | Verifies end token, compacts log, refreshes facts |
+| `scripts/push-lock.sh` | doc | Optional: `on` makes git refuse a push while a HOLD is set |
+| `scripts/upgrade.sh` | doc | Self-upgrade from GitHub — no source clone needed |
+| `scripts/worktree.sh` | doc | Spawn (push sealed) / review / list / loose / where / land or clean up |
+| `scripts/runner.sh` | doc | Night Shift single-lane runner (see `NIGHTSHIFT.md`) |
+| `scripts/nightshift.sh` | doc | `runner.sh` with a live, coloured view of the lane and a summary at the end |
+| `scripts/delegate.sh` | doc | `run`/`status`/`tail`/`stop` a delegated peer agent (see `DELEGATION.md`) |
+| `scripts/doctor.sh` | doc | Preflight before a run: tools, `HEARTBEAT.md`, roles, cards, pristine green, CLI probe |
+| `scripts/intake.sh` | doc | Labelled GitHub issues → draft cards `work/GH-<n>.md` (needs `gh`) |
+| `scripts/andon.sh` | doc | `raise` / `clear` / `status`: stop every lane; only the human clears |
+| `scripts/trail.sh` | doc | Append one row to the night's decision trail |
+
+`install.sh` and `scripts/upgrade.sh` also write `VERSION` (`generated`) in `.apsolut-agents/` to record the installed release.
 
 ## 6. Upgrading
 
@@ -212,6 +221,4 @@ Two things an upgrade therefore cannot do for you:
 > **Upgrading a pre-label (old-format) workspace:** the overwrite decision comes from
 > the *template's* label, so old customized doc files — especially a README with a
 > filled-in roster — get overwritten. Port any customizations (roster → `PROJECT.md`)
-> BEFORE refreshing, or recover them from git afterwards. Also: refresh adds ALL
-> template files; if the project chose a lower tier, delete the higher-tier additions
-> after (tier labels are on line 1).
+> BEFORE refreshing, or recover them from git afterwards.

@@ -62,6 +62,6 @@ files:
 - [ ] Green per PROJECT.md
 
 ## Notes
-<pointers: existing code to imitate (paths), traps, why this card exists>
+<pointers: existing code to imitate (paths), misleading legacy paths to skip, coupled files that must move together, traps>
 
 If the final product cannot be reached without a human (a product decision, a credential, a one-way door from PROJECT.md human gates, or a contradiction in the goal), write {{STAGE}}/STUCK.md instead. In it, say what is blocking and the exact decision or input that would unblock it. Writing no cards and no STUCK.md ends the night as a plateau.

@@ -3,6 +3,38 @@
 All notable changes to apsolut-agents. Pin a release with `install.sh --tag vX.Y.Z`;
 upgrade an installed workspace with `sh .apsolut-agents/scripts/upgrade.sh`.
 
+## Unreleased
+
+### Added
+- **Cold-walk check and coupling/legacy-path hints at setup.** `INSTALL.md` §1b adds a
+  one-line `git log` churn command, the outside-consumer question, and a cold-session walk
+  check; `PROJECT.md` and card `## Notes` placeholders prompt for coupled files and
+  misleading legacy paths.
+- **Local `keep-out.txt` leak guard in `tests/gate.sh`.** When `.apsolut/keep-out.txt`
+  exists, `gate.sh` scans the repo and fails with `file:line` only (without printing the
+  private word).
+
+### Fixed
+- **`INSTALL.md` §5 matched 32 of the 44 files in `template/`.** §5 now lists all 44
+  files one to one, and `tests/gate.sh` (`s_inventory`) checks paths, header labels, and
+  literal `scripts/*.sh` and `prompts/*.md` references on every commit. Fixed two dead
+  pointers in `NIGHTSHIFT.md` and clarified in `prompts/README.md` which files `runner.sh`
+  renders into night prompts.
+- **Explorer `serves:` accepted dropped negations and forbidden sections.** `xcard_ok`
+  now matches normalized whole lines of `GOAL.md` (not substrings) and refuses lines from
+  `Out of scope tonight` and `Decisions the human owns`.
+- **Explorer `refs:` accepted missing observations and truncated long briefs.** In mode
+  `free` with a researcher set, every `refs:` entry on a deciding card must resolve to a
+  numbered observation with a source link under `## Observations`; cited observations past
+  line 60 are delivered in full to the worker and verifier; and a later research round on
+  the same night cannot overwrite an already-filed brief.
+
+### Changed
+- **Retired the user-facing tier model.** The full `.apsolut-agents/` folder is always
+  installed and kept intact across upgrades (unopened docs, prompts, and scripts cost zero
+  start-up tokens). Line-1/2 header markers remain in place so existing `upgrade.sh`
+  installs upgrade cleanly.
+
 ## v0.20.0 — 2026-12-23
 
 ### Added

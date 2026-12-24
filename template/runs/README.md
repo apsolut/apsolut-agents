@@ -1,5 +1,5 @@
 <!-- apsolut-agents: tier=1 kind=doc -->
-# runs/ — subagent fan-out results (Tier 1)
+# runs/ — subagent fan-out results
 
 For agents. The human's night reports are in `../reports/`, one file per night.
 
@@ -54,5 +54,5 @@ to the run file.
 ## Not here
 
 - Raw subagent transcripts or full tool output — link, don't paste.
-- Ongoing task tracking — that's `work/` (Tier 2) or `PROJECT_STATE`.
+- Ongoing task tracking — that's `work/` or `PROJECT_STATE`.
 - One-subagent errands (a single search or review) — a log line is enough.

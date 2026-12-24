@@ -1,5 +1,5 @@
 <!-- apsolut-agents: tier=2 kind=doc -->
-# DELEGATION — an agent driving another agent's CLI (Tier 2)
+# DELEGATION — an agent driving another agent's CLI
 
 **Any agent in the roster may run any other agent's CLI as a subordinate worker, in
 session, and stay in charge of it.** Claude can spin Grok; Grok can spin Claude; either

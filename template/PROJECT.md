@@ -30,7 +30,7 @@ true, and delete rows you don't need.
 
 ## Hot files (say so in the log before a large edit)
 
-- `<e.g. src/lib/db.ts, the migrations directory, package.json>`
+- `<e.g. src/lib/db.ts — changing it also requires updating scripts/seed.ts or external consumer X>`
 
 ## Human gates (an agent proposes, the human decides)
 
@@ -39,3 +39,4 @@ true, and delete rows you don't need.
 ## Do-not-undo (looks wrong, is deliberate)
 
 - `<e.g. X is uncached because … — see decisions/DECISIONS.md>`
+- `<e.g. "Workspace" in UI = Incubator in code; follow src/v2/, src/v1/ is legacy>`

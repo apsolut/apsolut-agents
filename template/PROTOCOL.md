@@ -1,8 +1,7 @@
 <!-- apsolut-agents: tier=1 kind=doc -->
-# PROTOCOL — long runs (Tier 1)
+# PROTOCOL — long runs
 
 _For weeks-long or large projects where no agent can hold the whole history in context._
-_Delete this file (and `decisions/`, `runs/`, `archive/`) if the project is small/short._
 
 The governing constraint: **every file an agent reads at session start must stay small
 and current.** Facts that scripts can derive from git are generated, never hand-written —
@@ -14,8 +13,8 @@ hand-maintained state always drifts until it lies. Growth lives in git history a
 ## 1. Session protocol (every agent, every run)
 
 **Start — read only, in order:** `PROJECT.md` → `state/PROJECT_STATE.md` → tail of
-`agent-log.md` → `git log -12 --oneline` → your `agents/agent-<you>.md`. *(Tier 2 also:
-run `sh .apsolut-agents/scripts/status.sh` and read the board it prints.)*
+`agent-log.md` → `git log -12 --oneline` → your `agents/agent-<you>.md` → run
+`sh .apsolut-agents/scripts/status.sh` and read the board it prints.
 
 First session ever? Create `agents/agent-<you>.md` from the template and add your
 roster row in `PROJECT.md` **before your first task** — an unfilled charter means other
@@ -29,8 +28,8 @@ agents can't route work to you.
   session-end token heading (End, below) is always required — it's the contract,
   not chatter.
 - Cross-cutting decision → `decisions/DECISIONS.md` + a one-line pointer in the log.
-- If another agent was active today, note in the log what you're about to edit.
-  *(Tier 2: the full `INTENT:` convention — see `WORKTREES.md §5`.)*
+- If another agent was active today, note in the log what you're about to edit
+  (`INTENT:` convention — see `WORKTREES.md §5`).
 
 **End — one heading token, then freeform prose:**
 ```markdown
@@ -90,7 +89,7 @@ burst) leave exactly two artifacts here:
 2. One file `runs/<date>-<slug>.md` with the surviving output (findings, ranked plan,
    explicit rejects), linked from that entry.
 
-**Delegated peers** *(Tier 2)* — another agent's CLI, driven by you through
+**Delegated peers** — another agent's CLI, driven by you through
 `scripts/delegate.sh` — are the same contract with more at stake, because a delegate
 commits code. `delegate.sh` writes the mechanical log entries (dispatch, result, spend);
 you still owe the judgement: what you accepted, what you rejected, why, and the verdict
@@ -117,7 +116,7 @@ Decisions arising from either go to `DECISIONS.md` as usual. See `runs/README.md
 
 ## 8. Don't build heavy machinery early
 
-Markdown + git + three small scripts handle human-paced agents for a long time. True
-same-day concurrency → add Tier 2 (`WORKTREES.md`): worktree isolation, not locks.
+Markdown + git + small scripts handle human-paced agents for a long time. True
+same-day concurrency uses `WORKTREES.md` (worktree isolation, not locks).
 Inbox pollers / orchestrators / A2A: see `reference/multi-agent-cli-foundations.md` —
 the someday-maybe architecture. Most projects never need it.
